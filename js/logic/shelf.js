@@ -1,0 +1,132 @@
+// Shelf Sort: three spots to a cubby, more rows waiting behind. Three alike in
+// one cubby go in the bag; an emptied cubby brings its next row forward.
+import { makeRng } from '../core/rng.js';
+
+export const GOODS = ['teapot', 'cupcake', 'strawberry', 'cactus', 'honey-pot', 'potted-plant', 'teddy-bear', 'candle', 'books', 'avocado', 'soft-ice-cream', 'doughnut', 'mushroom', 'bubble-tea', 'sunflower', 'wrapped-gift', 'duck', 'lotion-bottle', 'yarn', 'backpack', 'camera', 'watermelon', 'lemon', 'peach', 'cherries', 'glass-of-milk', 'cookie', 'nesting-dolls', 'crystal-ball', 'pancakes', 'croissant', 'pretzel', 'alarm-clock', 'pineapple', 'grapes', 'popcorn', 'trophy', 'balloon', 'crown', 'bell'];
+
+// A shelf is a list of rows, front first; a row is three items or nulls.
+const bare = row => row.every(v => v === null);
+const alike = row => row[0] !== null && row[0] === row[1] && row[1] === row[2];
+export const copy = shelves => shelves.map(s => s.map(row => row.slice()));
+export const done = shelves => shelves.every(s => s.every(bare));
+export const countLeft = shelves => shelves.reduce((t, s) => t + s.reduce((u, row) => u + row.filter(v => v !== null).length, 0), 0);
+
+// Clears triples and brings rows forward. Changes `shelves`; says what happened.
+export function settle(shelves, j) {
+  const out = [];
+  const s = shelves[j];
+  for (;;) {
+    if (alike(s[0])) { out.push({ clear: j, item: s[0][0] }); s[0] = [null, null, null]; }
+    if (bare(s[0]) && s.length > 1) { s.shift(); out.push({ forward: j }); continue; }
+    return out;
+  }
+}
+
+export function move(shelves, from, a, to, b) {
+  const v = shelves[from][0][a];
+  if (v === null || shelves[to][0][b] !== null) return null;
+  shelves[from][0][a] = null;
+  shelves[to][0][b] = v;
+  return from === to ? settle(shelves, to) : [...settle(shelves, to), ...settle(shelves, from)];
+}
+
+const slots = shelves => {
+  const free = [];
+  shelves.forEach((s, j) => s[0].forEach((v, b) => { if (v === null) free.push([j, b]); }));
+  return free;
+};
+
+// One sensible bundle of moves: finish a triple if possible, else dig.
+function bundle(shelves, r) {
+  const free = slots(shelves);
+  const where = new Map();
+  shelves.forEach((s, j) => s[0].forEach((v, a) => { if (v !== null) where.set(v, [...(where.get(v) || []), [j, a]]); }));
+  let best = null;
+  for (const [v, spots] of where) {
+    if (spots.length < 3) continue;
+    shelves.forEach((s, j) => {
+      const has = s[0].filter(q => q === v).length;
+      const others = s[0].map((q, a) => [q, a]).filter(([q]) => q !== null && q !== v);
+      const room = free.filter(([k]) => k !== j).length;
+      if (others.length > room) return;
+      const cost = (3 - has) + others.length * 1.6 + r() * 0.9;
+      if (!best || cost < best.cost) best = { cost, v, j, others };
+    });
+  }
+  if (best) {
+    const { v, j, others } = best;
+    const moves = [];
+    const spare = r.shuffle(free.filter(([k]) => k !== j));
+    // park blockers away from other cubbies' last free spot when possible
+    others.forEach(([, a], i) => moves.push([j, a, ...spare[i]]));
+    const holes = [0, 1, 2].filter(b => shelves[j][0][b] !== v);
+    where.get(v).filter(([k]) => k !== j).slice(0, holes.length).forEach(([k, a], i) => moves.push([k, a, j, holes[i]]));
+    return moves;
+  }
+  const digs = [];
+  shelves.forEach((s, j) => {
+    if (s.length < 2) return;
+    const items = s[0].map((q, a) => [q, a]).filter(([q]) => q !== null);
+    const spare = free.filter(([k]) => k !== j);
+    if (items.length && items.length <= spare.length) digs.push({ j, items, spare, cost: items.length + r() * 1.5 });
+  });
+  if (!digs.length) return null;
+  digs.sort((a, b) => a.cost - b.cost);
+  const d = digs[0];
+  const to = r.shuffle(d.spare);
+  return d.items.map(([, a], i) => [d.j, a, ...to[i]]);
+}
+
+export function solve(start, { tries = 80, seed = 1, budget = Infinity } = {}) {
+  const r = makeRng(seed);
+  const until = Date.now() + budget;
+  let best = null;
+  for (let t = 0; t < tries && Date.now() < until; t++) {
+    const s = copy(start);
+    const path = [];
+    for (let k = 0; k < 200 && !done(s); k++) {
+      const b = bundle(s, r);
+      if (!b) break;
+      let ok = true;
+      for (const m of b) {
+        if (!move(s, ...m)) { ok = false; break; }
+        path.push(m);
+      }
+      if (!ok) break; // a row came forward part way: plan again from here
+    }
+    if (done(s) && (!best || path.length < best.length)) { best = path; if (t > 6) break; }
+  }
+  return best;
+}
+
+export function makeLevel(n) {
+  const count = Math.min(4 + Math.floor(n * 0.6), 15); // cubbies
+  const kinds = Math.min(3 + n, 26);
+  const deep = n <= 2 ? 1 : n <= 6 ? 2 : 3;
+  for (let k = 0; ; k++) {
+    const r = makeRng('shelf:' + n + ':' + k);
+    const free = Math.max(3, Math.min(6, Math.round(count * 0.4)));
+    const names = r.sample(GOODS, kinds);
+    const room = count * 3 - free;
+    let triples = Math.max(kinds, Math.floor(room / 3));
+    if (deep > 1) triples = Math.max(kinds, Math.floor((room + count * 3 * (deep - 1) * 0.55) / 3));
+    const bag = [];
+    for (let i = 0; i < triples; i++) bag.push(...[0, 0, 0].map(() => names[i % names.length]));
+    let pile = r.shuffle(bag);
+    const shelves = Array.from({ length: count }, () => [[null, null, null]]);
+    // front row first, leaving the free spots, then rows behind
+    const spots = r.shuffle(Array.from({ length: count * 3 }, (_, i) => i)).slice(0, Math.min(room, pile.length));
+    for (const i of spots) shelves[Math.floor(i / 3)][0][i % 3] = pile.pop();
+    let j = 0;
+    const lanes = r.shuffle(shelves.map((_, i) => i));
+    while (pile.length) {
+      const row = [null, null, null];
+      const take = Math.min(pile.length, r.pick([2, 3, 3]));
+      r.sample([0, 1, 2], take).forEach(b => { row[b] = pile.pop(); });
+      shelves[lanes[j++ % count]].push(row);
+    }
+    if (shelves.some(s => bare(s[0]) && s.length > 1)) shelves.forEach(s => { if (bare(s[0]) && s.length > 1) s.shift(); });
+    if (shelves.some(s => s.some(alike))) continue;
+    if (solve(shelves, { tries: 40, seed: k + 1 })) return { shelves };
+  }
+}
