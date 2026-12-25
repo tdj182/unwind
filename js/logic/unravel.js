@@ -132,6 +132,8 @@ function build(n, variant) {
     const least = Math.min(...lanes.map(l => l.length));
     lanes[r.pick(lanes.map((_, i) => i).filter(i => lanes[i].length <= least + 1))].push(id);
   });
+  // from level 9 some stay wrapped till they are at the front of their lane
+  if (n >= 9) { const w = makeRng(`wrap:${n}:${variant}`); for (const l of lanes) l.forEach((id, k) => { if (k && w.chance(Math.min(0.14 + n * 0.006, 0.34))) spools[id].secret = true; }); }
   return { pic, spools, lanes, solution: spools.map((_, i) => i) };
 }
 

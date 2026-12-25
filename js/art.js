@@ -1,6 +1,6 @@
 // The little pictures on the home page patches.
 import { stitched } from './logic/pictures.js';
-import { darker, lighter } from './core/stage.js';
+import { darker, lighter, mix } from './core/stage.js';
 
 const wrap = (w, h, body) => `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true">${body}</svg>`;
 const img = (id, x, y, s, rot = 0) => `<image href="assets/items/${id}.webp" x="${x}" y="${y}" width="${s}" height="${s}" transform="rotate(${rot} ${x + s / 2} ${y + s / 2})"/>`;
@@ -73,3 +73,52 @@ export const ART = {
     return wrap(138, 104, s);
   },
 };
+
+/* ---------- the newer games ---------- */
+const ballSvg = (x, y, r, c, face) => `<g transform="translate(${x} ${y}) scale(${r / 20})"><circle r="20" fill="${c}"/><g fill="none" stroke="${darker(c, 0.24)}" stroke-width="2.2" stroke-linecap="round"><path d="M-18-8C-6-16 8-15 17-9M-19-1C-6-10 9-9 19-2M-19 6C-6-3 9-2 19 5"/><path d="M-14 14C-4 6 8 8 15 13" /><path d="M-9 18C2 8 4-8-4-19M0 20C10 9 12-8 4-20"/></g><path d="M-13-11A17 17 0 01-3-17" stroke="#fff" stroke-opacity=".6" stroke-width="3.4" fill="none" stroke-linecap="round"/>${face ? '<g><circle cx="-6" cy="2" r="2.6" fill="#2a2038"/><circle cx="6" cy="2" r="2.6" fill="#2a2038"/><path d="M-3 6.500q3 3 6 0" stroke="#2a2038" stroke-width="1.8" fill="none" stroke-linecap="round"/></g>' : ''}</g>`;
+export const yarnSvg = (c = '#e2557b') => `<svg viewBox="0 0 44 44" aria-hidden="true">${ballSvg(22, 22, 20, c)}</svg>`;
+
+ART.rugs = () => wrap(150, 104, `<g transform="rotate(-6 75 52)"><rect x="26" y="8" width="98" height="88" rx="3" fill="#a83246"/><rect x="32" y="14" width="86" height="76" fill="#f3dfb8"/><rect x="36" y="18" width="78" height="68" fill="#2f4a7a"/><path d="M75 24l28 28-28 28-28-28z" fill="#e0a34a"/><path d="M75 34l18 18-18 18-18-18z" fill="#a83246"/><circle cx="75" cy="52" r="7" fill="#f3dfb8"/>${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => `<path d="M${30 + i * 8.2} 8v-7M${30 + i * 8.2} 96v7" stroke="#f3dfb8" stroke-width="2.6"/>`).join('')}<path d="M82 6c20 6 6 26 24 34 16 8 6 30 20 40l0-74z" fill="#6b4a30" opacity=".88"/></g>${[[52, 74, 13], [68, 84, 10], [40, 86, 9], [58, 62, 7], [30, 72, 6]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" fill-opacity=".95"/><circle cx="${x - r * 0.3}" cy="${y - r * 0.3}" r="${r * 0.28}" fill="#cfe9f7"/>`).join('')}${img('sponge', 14, 40, 40, -14)}`);
+ART.patches = () => {
+  const t = (x, y, id, c, rot, o = 1) => `<g transform="rotate(${rot} ${x + 20} ${y + 20})" opacity="${o}"><rect x="${x}" y="${y + 3}" width="40" height="40" rx="9" fill="${darker(c, 0.35)}"/><rect x="${x}" y="${y}" width="40" height="40" rx="9" fill="${c}"/><rect x="${x + 3.5}" y="${y + 3.5}" width="33" height="33" rx="6" fill="none" stroke="#fff" stroke-width="1.6" stroke-dasharray="4 3.2"/>${img(id, x + 6, y + 6, 28)}</g>`;
+  return wrap(140, 104, t(14, 10, 'cactus', '#cfe6c4', -4) + t(56, 6, 'peach', '#f7d9bd', 3) + t(94, 14, 'cactus', '#cfe6c4', 6) + t(34, 32, 'strawberry', '#fbd3da', -2) + t(76, 34, 'strawberry', '#fbd3da', 4) + t(54, 58, 'strawberry', '#fbd3da', 0));
+};
+ART.drop = () => wrap(140, 104, `<path d="M22 20v66a12 12 0 0012 12h72a12 12 0 0012-12V20" fill="#fff" fill-opacity=".4" stroke="#b67f45" stroke-width="6" stroke-linecap="round"/>${ballSvg(50, 70, 24, '#e2557b', 1)}${ballSvg(92, 76, 18, '#57b487', 1)}${ballSvg(76, 42, 13, '#4f9fdc', 1)}${ballSvg(102, 50, 9, '#8a6bd1')}${ballSvg(66, 8, 9, '#8a6bd1')}<path d="M66 20v10" stroke="#2a2444" stroke-opacity=".4" stroke-width="2.5" stroke-dasharray="3 5" stroke-linecap="round"/>`);
+ART.tangle = () => {
+  const p = [[18, 26], [96, 12], [196, 30], [214, 84], [120, 92], [34, 82]];
+  const line = (a, b, c) => { const [x, y] = p[a]; const [u, v] = p[b]; return `<path d="M${x} ${y + 2}L${u} ${v + 2}" stroke="#2a2444" stroke-opacity=".18" stroke-width="7" stroke-linecap="round"/><path d="M${x} ${y}L${u} ${v}" stroke="${darker(c, 0.2)}" stroke-width="7" stroke-linecap="round"/><path d="M${x} ${y}L${u} ${v}" stroke="${c}" stroke-width="5" stroke-linecap="round"/><path d="M${x} ${y}L${u} ${v}" stroke="#fff" stroke-opacity=".45" stroke-width="2.5" stroke-dasharray="4 4"/>`; };
+  return wrap(232, 108, line(0, 3, '#4f9fdc') + line(1, 5, '#e2557b') + line(2, 4, '#f5b83d') + line(0, 1, '#57b487') + line(5, 4, '#8a6bd1') + p.map(([x, y], i) => `<circle cx="${x + 1.5}" cy="${y + 4}" r="10" fill="#2a2444" fill-opacity=".25"/><circle cx="${x}" cy="${y}" r="10" fill="${['#e2557b', '#fff6e0', '#4f9fdc', '#ffd257', '#e2557b', '#4f9fdc'][i]}"/><circle cx="${x - 3}" cy="${y - 4}" r="3" fill="#fff" fill-opacity=".8"/>`).join(''));
+};
+
+/* ---------- merit badges ---------- */
+const RIM = [null, ['#f1e4c6', '#c9b58c'], ['#dfe6ef', '#8b9ab3'], ['#ffd76a', '#c98a17']];
+export function badgeSvg(b, tier) {
+  const [lit, deep] = RIM[tier] || ['#cfc8d8', '#a49cb3'];
+  const felt = tier ? b.felt : '#b9b2c4';
+  const n = 40;
+  const threads = Array.from({ length: n * 2 }, (_, i) => { const a = i / n * Math.PI; return `<path d="M${(50 + Math.cos(a) * 41).toFixed(1)} ${(50 + Math.sin(a) * 41).toFixed(1)}L${(50 + Math.cos(a + 0.05) * 48.5).toFixed(1)} ${(50 + Math.sin(a + 0.05) * 48.5).toFixed(1)}"/>`; }).join('');
+  return `<svg viewBox="0 0 100 103" class="merit${tier ? '' : ' none'}" aria-hidden="true"><circle cx="50" cy="53" r="48" fill="#1c1630" fill-opacity=".28"/><circle cx="50" cy="50" r="48" fill="${deep}"/><g stroke="${lit}" stroke-width="2.7" stroke-linecap="round">${threads}</g><circle cx="50" cy="50" r="40" fill="${felt}"/><circle cx="50" cy="50" r="40" fill="#fff" fill-opacity=".1"/><circle cx="50" cy="50" r="35.5" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.7" stroke-dasharray="4.5 3.6" stroke-linecap="round"/><image href="assets/items/${b.art}.webp" x="25" y="25" width="50" height="50"${tier ? '' : ' opacity=".35"'}/></svg>`;
+}
+
+/* ---------- quilt blocks ---------- */
+// parts: how many of its three pieces are sewn on
+export function blockSvg({ design, a, b, c }, parts = 3) {
+  const S = [
+    [`<path d="M30 0h30v30H30zM0 30h30v30H0zM60 30h30v30H60zM30 60h30v30H30z" fill="B"/>`, `<path d="M45 34l11 11-11 11-11-11z" fill="C"/><path d="M0 0h30L0 30zM90 0v30L60 0zM0 90V60l30 30zM90 90H60l30-30z" fill="C"/>`],
+    [`<path d="M45 0l45 45-45 45L0 45z" fill="B"/>`, `<path d="M45 20l25 25-25 25-25-25z" fill="C"/><path d="M45 34l11 11-11 11-11-11z" fill="A"/>`],
+    [`<path d="M30 30L15 0h30zM60 30V0h15zM30 60L0 45V15zM30 60v30H15zM60 60l15 30H45zM60 30l30 15v30z" fill="B"/>`, `<path d="M30 30h30v30H30z" fill="C"/><path d="M45 36l9 9-9 9-9-9z" fill="B"/>`],
+    [`<path d="M0 0h45v45zM90 0v45H45zM90 90H45V45zM0 90V45h45z" fill="B"/>`, `<circle cx="45" cy="45" r="14" fill="C"/><circle cx="45" cy="45" r="6" fill="A"/>`],
+    [`<path d="M0 0h18v90H0zM72 0h18v90H72zM18 0h54v18H18zM18 72h54v18H18z" fill="B"/>`, `<path d="M36 36h18v18H36z" fill="B"/><path d="M18 18h54v9H18zM18 63h54v9H18zM18 27h9v36h-9zM63 27h9v36h-9z" fill="C"/>`],
+    [`<path d="M45 8c14 0 14 18 0 37-14-19-14-37 0-37zM45 82c-14 0-14-18 0-37 14 19 14 37 0 37zM8 45c0-14 18-14 37 0-19 14-37 14-37 0zM82 45c0 14-18 14-37 0 19-14 37-14 37 0z" fill="B"/>`, `<path d="M14 14c10-6 22 6 31 31-25-9-37-21-31-31zM76 14c6 10-6 22-31 31 9-25 21-37 31-31zM76 76c-10 6-22-6-31-31 25 9 37 21 31 31zM14 76c-6-10 6-22 31-31-9 25-21 37-31 31z" fill="C"/><circle cx="45" cy="45" r="7" fill="B"/>`],
+    [`<path d="M0 0h45L0 45zM45 45h45L45 90zM45 0h45v0L45 45zM0 45h45L0 90z" fill="B"/>`, `<path d="M22 12l6 10-10 6zM67 57l6 10-10 6z" fill="C"/><circle cx="67" cy="22" r="7" fill="C"/><circle cx="22" cy="67" r="7" fill="C"/>`],
+    [`<path d="M45 6l10 26 28-5-18 22 18 22-28-5-10 24-10-24-28 5 18-22L7 27l28 5z" fill="B"/>`, `<circle cx="45" cy="49" r="13" fill="C"/><circle cx="45" cy="49" r="5" fill="B"/>`],
+    [`<path d="M45 78C18 58 10 44 13 30 17 14 37 13 45 29 53 13 73 14 77 30 80 44 72 58 45 78z" fill="B"/>`, `<path d="M45 64C29 51 24 43 26 35 28 27 40 26 45 36 50 26 62 27 64 35 66 43 61 51 45 64z" fill="C"/>`],
+  ][design];
+  const f = t => t.replaceAll('"A"', `"${a}"`).replaceAll('"B"', `"${b}"`).replaceAll('"C"', `"${c}"`);
+  if (!parts) return '';
+  return `<svg viewBox="0 0 90 90" aria-hidden="true"><rect width="90" height="90" fill="${a}"/><rect width="90" height="90" fill="#fff" fill-opacity=".12"/>${parts > 1 ? f(S[0]) : ''}${parts > 2 ? f(S[1]) : ''}<rect x="4" y="4" width="82" height="82" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.8" stroke-dasharray="5 4"/></svg>`;
+}
+export { mix };
+
+// three patches tossed in the air
+export const luckySvg = () => `<svg viewBox="0 0 200 108">${[[52, 58, -14, '#e2557b'], [104, 42, 9, '#57b487'], [154, 62, 20, '#4f9fdc']].map(([x, y, r, k]) => `<g transform="translate(${x} ${y}) rotate(${r})"><rect x="-24" y="-24" width="48" height="48" rx="9" fill="${k}"/><rect x="-19.500" y="-19.500" width="39" height="39" rx="6" fill="none" stroke="#fff6e0" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/><text y="10.500" text-anchor="middle" font-family="Bagel Fat One" font-size="30" fill="#fff6e0">?</text></g>`).join('')}</svg>`;

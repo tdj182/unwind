@@ -64,13 +64,20 @@ function place(r, want) {
   return plates;
 }
 
-export function open(level, gone, id) {
+// nothing lies over it
+function bare(level, gone, id) {
   const b = level.buttons[id];
   for (let k = b.plate + 1; k < level.plates.length; k++) {
     if (level.plates[k].ids.every(i => gone.has(i))) continue; // already fallen
     if (distance(level.plates[k], b.x, b.y) < 0) return false;
   }
   return true;
+}
+
+// A button can come off. Two sewn on with one thread must both be in the open first.
+export function open(level, gone, id) {
+  const mate = level.buttons[id].tied;
+  return bare(level, gone, id) && (mate === undefined || gone.has(mate) || bare(level, gone, mate));
 }
 
 // Share of playouts won by taking any open button, matching a tin if one does.
@@ -128,6 +135,24 @@ function build(n, variant) {
     dealt.colors.forEach((c, i) => { keep[order[i]].color = c; });
     const names = r.shuffle([0, 1, 2, 3, 4, 5, 6, 7]);
     keep.forEach(b => { b.color = names[b.color]; });
+    // from level 7, pairs on one thread: only where the known order never minds
+    if (n >= 7) {
+      const pairs = [];
+      for (const p of plates) for (const a of p.ids) for (const b of p.ids) {
+        const at = order.indexOf(a);
+        if (at < order.indexOf(b) && bare(level, new Set(order.slice(0, at)), b)) pairs.push([a, b]);
+      }
+      const used = new Set();
+      let want = Math.min(1 + Math.floor((n - 7) / 4), 4);
+      for (const [a, b] of r.shuffle(pairs)) {
+        if (!want) break;
+        if (used.has(keep[a].plate)) continue;
+        used.add(keep[a].plate);
+        keep[a].tied = b;
+        keep[b].tied = a;
+        want--;
+      }
+    }
     return { ...level, tins: dealt.tins.map(c => names[c]), order };
   }
 }

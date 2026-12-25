@@ -13,15 +13,31 @@ like an app, even offline.
 | Unravel | Spools pulling yarn out of a knitted picture |
 | Cube Away | The 3D cube of blocks with arrows |
 | Tidy Up | Scrubbing and putting away a messy room |
+| Rug Wash | Hosing the mud off a filthy rug |
 | Color by Number | Pictures and endless mandalas |
+| Patch Match | Three alike off a pile of tiles |
+| Yarn Drop | Balls that merge into bigger ones |
 | Arrow Out | A page of tangled arrows |
 | Pour | Sorting colored water into bottles |
+| Untangle | Moving pins until no ropes cross |
 | Shelf Sort | Matching three things on a shelf |
 | Loose Buttons | The one with the screws, with buttons |
 | Quilt Blocks | Filling rows and columns with pieces |
 
-Levels are made as you go, so none of the games run out. Levels are generated so
-that each one can be finished.
+Levels are made as you go, so none of the games run out, and each one can be
+finished. New rules turn up as the levels climb.
+
+There is also:
+
+- **A cottage** to furnish with the yarn you earn from finishing levels, and a
+  cat who lives in it.
+- **A quilt a month**: three small puzzles a day sew that day's patch. Missed
+  days can be sewn later.
+- **Badges**, in cotton, silver and gold.
+- **A radio** with slow music, rain, a fireplace and a summer night, to mix.
+- **Day and evening looks**, by the clock or as you like.
+- **Backup**: progress stays on your device, and can be saved to a file and
+  opened on another one (Settings).
 
 ## Running it
 
@@ -34,8 +50,9 @@ anything, for example `npx serve`, and open it.
 ## Credits
 
 - Household objects: [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) by Microsoft (MIT)
+- Cottage furniture: [Quaternius](https://quaternius.com), Ultimate House Interior Pack (CC0)
 - 3D: [three.js](https://threejs.org) (MIT)
 - Fonts: Bagel Fat One and Figtree (SIL Open Font License)
 
-Everything else (pictures, rooms, sounds, levels) is drawn or made in code here.
+Everything else (pictures, rooms, cloth, music, sounds, levels) is drawn or made in code here.
 Not connected to any of the games that advertise like this.

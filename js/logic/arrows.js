@@ -6,20 +6,41 @@ import { makeRng } from '../core/rng.js';
 
 export const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 
-const MASKS = {
-  heart: (u, v) => { const x = u * 2.4 - 1.2; const y = 1.15 - v * 2.35; return (x * x + y * y - 1) ** 3 - x * x * y ** 3 <= 0.02; },
-  circle: (u, v) => Math.hypot(u - 0.5, v - 0.5) <= 0.51,
-  diamond: (u, v) => Math.abs(u - 0.5) + Math.abs(v - 0.5) <= 0.56,
-  cat: (u, v) => Math.hypot(u - 0.5, (v - 0.6) * 1.15) <= 0.47 || (v < 0.5 && v > Math.abs(Math.abs(u - 0.5) - 0.36) * 2.2),
-};
+const inPoly = (pts, x, y) => { let hit = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [a, b] = pts[i]; const [c, d] = pts[j]; if ((b > y) !== (d > y) && x < (c - a) * (y - b) / (d - b) + a) hit = !hit; } return hit; };
+const oval = (u, v, x, y, rx, ry) => ((u - x) / rx) ** 2 + ((v - y) / ry) ** 2 <= 1;
+const STAR = Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5; const r = i % 2 ? 0.3 : 0.57; return [0.5 + Math.cos(a) * r, 0.54 + Math.sin(a) * r]; });
 
+// Pages cut to a shape. in(u, v) over a 0 to 1 square, felt: its color.
+export const MASKS = {
+  heart: { felt: '#e2607a', in: (u, v) => { const x = u * 2.34 - 1.17; const y = 1.27 - v * 2.32; return (x * x + y * y - 1) ** 3 - x * x * y ** 3 <= 0; } },
+  cat: { felt: '#e9a15c', in: (u, v) => oval(u, v, 0.5, 0.6, 0.48, 0.4) || inPoly([[0.03, 0.5], [0.09, 0.01], [0.46, 0.26]], 0.5 - Math.abs(u - 0.5), v) },
+  flower: { felt: '#ee8fb0', in: (u, v) => Math.hypot(u - 0.5, v - 0.5) < 0.3 || [0, 1, 2, 3, 4, 5].some(i => Math.hypot(u - 0.5 - Math.cos(i * 1.0472) * 0.29, v - 0.5 - Math.sin(i * 1.0472) * 0.29) < 0.21) },
+  star: { felt: '#f3c64e', in: (u, v) => inPoly(STAR, u, v) },
+  house: { felt: '#d98a6a', in: (u, v) => inPoly([[0.5, 0], [1, 0.42], [0.9, 0.42], [0.9, 1], [0.1, 1], [0.1, 0.42], [0, 0.42]], u, v) || (u > 0.7 && u < 0.86 && v > 0.04 && v < 0.4) },
+  fish: { felt: '#5fb7b4', in: (u, v) => oval(u, v, 0.4, 0.5, 0.4, 0.36) || inPoly([[0.62, 0.5], [1, 0.12], [0.93, 0.5], [1, 0.88]], u, v) || inPoly([[0.25, 0.25], [0.5, 0], [0.62, 0.3]], u, v) },
+  moon: { felt: '#8f9fe0', in: (u, v) => Math.hypot(u - 0.5, v - 0.5) <= 0.5 && Math.hypot(u - 0.86, v - 0.38) > 0.32 },
+  butterfly: { felt: '#c58ae0', in: (u, v) => { const q = Math.abs(u - 0.5); const t = v - 0.3 + (q - 0.27) * 0.5; return ((q - 0.26) / 0.25) ** 2 + (t / 0.25) ** 2 <= 1 || ((q - 0.21) / 0.2) ** 2 + ((v - 0.73 - (q - 0.21) * 0.4) / 0.23) ** 2 <= 1 || oval(u, v, 0.5, 0.52, 0.09, 0.36); } },
+  tree: { felt: '#6fae74', in: (u, v) => { const q = Math.abs(u - 0.5); return (v < 0.4 && q < v * 0.85 + 0.05) || (v >= 0.3 && v < 0.64 && q < (v - 0.3) * 0.75 + 0.18) || (v >= 0.55 && v < 0.86 && q < (v - 0.55) * 0.7 + 0.28) || (v >= 0.8 && q < 0.13); } },
+  bunny: { felt: '#bda694', in: (u, v) => { const q = Math.abs(u - 0.5); return oval(u, v, 0.5, 0.69, 0.42, 0.31) || oval(q, v, 0.2, 0.25, 0.13, 0.27); } },
+  circle: { felt: '#f0b64b', in: (u, v) => Math.hypot(u - 0.5, v - 0.5) <= 0.51 },
+  mug: { felt: '#7fb8d8', in: (u, v) => (u > 0.02 && u < 0.74 && v > 0.1 && v < 0.96) || (Math.hypot((u - 0.72) * 1.05, v - 0.48) < 0.28 && Math.hypot((u - 0.72) * 1.05, v - 0.48) > 0.1) },
+};
+export const SHAPES = Object.keys(MASKS);
+
+// a few versions of each page, and the fullest one is kept
 export function makeLevel(n) {
-  const r = makeRng('arrows:' + n);
+  let best = null;
+  for (let k = 0; k < 6; k++) { const lv = build(n, k); if (!best || lv.filled > best.filled) best = lv; }
+  return best;
+}
+
+function build(n, version) {
+  const r = makeRng('arrows:' + n + ':' + version);
   const w = Math.min(6 + Math.floor(n * 0.7), 15);
   let h = Math.min(7 + Math.floor(n * 0.9), 19);
   let mask = null;
-  if (n >= 5 && n % 3 === 2) { mask = Object.keys(MASKS)[Math.floor(n / 3) % 4]; h = Math.round(w * 1.1); }
-  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && (!mask || MASKS[mask]((x + 0.5) / w, (y + 0.5) / h));
+  if (n >= 4 && n % 2 === 0) { mask = SHAPES[(n / 2 - 2) % SHAPES.length]; h = Math.round(w * 1.1); }
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && (!mask || MASKS[mask].in((x + 0.5) / w, (y + 0.5) / h));
   const grid = new Int16Array(w * h).fill(-1);
   const longest = Math.min(4 + Math.floor(n / 2), 14);
   const arrows = [];
@@ -101,8 +122,19 @@ export function makeLevel(n) {
       }
     });
   }
-  return { w, h, arrows, order: arrows.map((_, i) => arrows.length - 1 - i) };
+  const order = arrows.map((_, i) => arrows.length - 1 - i);
+  // From level 7 some are pinned until so many others have left: never more
+  // than have gone before it in the order above, so there is always a way.
+  if (n >= 7) {
+    const want = Math.min(1 + Math.floor((n - 7) / 5), 5);
+    const late = r.shuffle(order.map((id, at) => ({ id, at })).filter(q => q.at >= 5 && arrows[q.id].cells.length > 2)).slice(0, want);
+    for (const { id, at } of late) arrows[id].pin = r.int(4, Math.min(at, 6 + n));
+  }
+  return { w, h, arrows, order, mask, filled: arrows.reduce((t, a) => t + a.cells.length, 0) };
 }
+
+// how many must still leave before this one comes unpinned
+export const pinned = (level, gone, id) => Math.max(0, (level.arrows[id].pin || 0) - gone.size);
 
 // How far an arrow can slide: -1 all the way out, else the free cells ahead.
 export function room(level, gone, id) {

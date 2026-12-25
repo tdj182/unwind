@@ -70,6 +70,7 @@ export function makeLevel(n) {
     for (let c = 0; c < colors; c++) tubes.push(mixed.slice(c * DEPTH, c * DEPTH + DEPTH));
     if (tubes.some(finished)) continue;
     tubes.push([], []);
-    if (solve(tubes, 8000)) return { tubes, colors, tints: r.shuffle(Array.from({ length: 12 }, (_, i) => i)).slice(0, colors) };
+    // from level 8 every third set hides what lies under the top of each bottle
+    if (solve(tubes, 8000)) return { tubes, colors, tints: r.shuffle(Array.from({ length: 12 }, (_, i) => i)).slice(0, colors), hidden: n >= 8 && n % 3 === 2 };
   }
 }

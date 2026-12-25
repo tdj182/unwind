@@ -1,38 +1,67 @@
 // Plays offline. FILES and VERSION are written by tools/stamp.mjs.
-const VERSION = 'db4e0d6026';
+const VERSION = 'd4a9ceb0ad';
 const FILES = [
   './',
   'index.html',
   'manifest.webmanifest',
   'css/app.css',
   'js/art.js',
+  'js/core/cat.js',
+  'js/core/fx.js',
+  'js/core/offline.js',
+  'js/core/radio.js',
   'js/core/rng.js',
   'js/core/shell.js',
+  'js/core/skin.js',
   'js/core/sound.js',
   'js/core/stage.js',
   'js/core/store.js',
+  'js/core/theme.js',
   'js/core/ui.js',
+  'js/core/wallet.js',
   'js/games/arrows.js',
   'js/games/blocks.js',
   'js/games/buttons.js',
   'js/games/color.js',
   'js/games/cubes.js',
+  'js/games/drop.js',
+  'js/games/patches.js',
   'js/games/pour.js',
+  'js/games/rugs.js',
   'js/games/shelf.js',
+  'js/games/tangle.js',
   'js/games/tidy.js',
   'js/games/unravel.js',
+  'js/games.js',
   'js/logic/arrows.js',
+  'js/logic/badges.js',
   'js/logic/blocks.js',
   'js/logic/buttons.js',
   'js/logic/cubes.js',
+  'js/logic/daily.js',
+  'js/logic/drop.js',
+  'js/logic/patches.js',
   'js/logic/pictures.js',
+  'js/logic/place.js',
   'js/logic/pour.js',
   'js/logic/rooms.js',
+  'js/logic/rugs.js',
   'js/logic/shelf.js',
+  'js/logic/tangle.js',
   'js/logic/unravel.js',
   'js/main.js',
+  'js/place/cat3d.js',
+  'js/place/home3d.js',
+  'js/place/rooms3d.js',
+  'js/views/badges.js',
+  'js/views/home.js',
+  'js/views/place.js',
+  'js/views/settings.js',
+  'js/views/today.js',
   'assets/fonts/bagel.woff2',
   'assets/fonts/figtree.woff2',
+  'assets/home-day.webp',
+  'assets/home-eve.webp',
   'assets/items/alarm-clock.webp',
   'assets/items/artist-palette.webp',
   'assets/items/avocado.webp',
@@ -142,6 +171,12 @@ const FILES = [
   'assets/items/watermelon.webp',
   'assets/items/wrapped-gift.webp',
   'assets/items/yarn.webp',
+  'assets/models/home.bin',
+  'assets/tex/denim.webp',
+  'assets/tex/felt.webp',
+  'assets/tex/linen.webp',
+  'assets/tex/paper.webp',
+  'assets/tex/wood.webp',
   'icons/icon-180.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
@@ -152,11 +187,24 @@ const FILES = [
 ];
 
 const CACHE = 'unwind-' + VERSION;
-const still = /\/(assets|icons|vendor)\//; // files that do not change
 
+// A new version is saved whole while the old one goes on being used. It takes
+// over when the page says so (js/core/offline.js), so the two never mix.
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => keep(c, f)))));
 });
+
+// GitHub Pages lets a browser reuse a file for ten minutes without asking,
+// which could bring back an old one just after an update: "no-cache" stops that.
+async function keep(c, f) {
+  const r = await fetch(f, { cache: 'reload' });
+  if (!r.ok) throw new Error(f + ' ' + r.status);
+  const headers = new Headers(r.headers);
+  headers.set('cache-control', 'no-cache');
+  await c.put(f, new Response(await r.blob(), { headers }));
+}
+
+self.addEventListener('message', e => { if (e.data === 'take over') self.skipWaiting(); });
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
@@ -165,24 +213,6 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(still.test(url.pathname) ? kept(e.request) : fresh(e.request));
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith(caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true })).then(r => r || fetch(e.request)));
 });
-
-async function kept(req) {
-  return (await caches.match(req, { ignoreSearch: true })) || fetch(req);
-}
-
-// The newest version when the network answers quickly, else the saved one.
-async function fresh(req) {
-  const saved = await caches.match(req, { ignoreSearch: true });
-  const net = fetch(req, { cache: 'no-cache' }).then(async r => {
-    if (r.ok) (await caches.open(CACHE)).put(req, r.clone());
-    return r;
-  });
-  if (!saved) return net;
-  net.catch(() => {});
-  const late = new Promise(res => { setTimeout(() => res(saved), 2500); });
-  return Promise.race([net.then(r => (r.ok ? r : saved)), late]).catch(() => saved);
-}

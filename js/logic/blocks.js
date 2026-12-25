@@ -19,9 +19,13 @@ const PIECES = [
 
 export const fits = (board, cells, x, y) => cells.every(([a, b]) => x + a >= 0 && y + b >= 0 && x + a < N && y + b < N && board[(y + b) * N + x + a] < 0);
 
-export function put(board, cells, x, y, tint) {
+// A square holds -1 (bare), or its fabric plus ten times its flower (0: none).
+export const fabricOf = v => v % 10;
+export const flowerOf = v => (v < 0 ? 0 : Math.floor(v / 10));
+
+export function put(board, cells, x, y, tint, flowers = null) {
   const b = board.slice();
-  for (const [a, c] of cells) b[(y + c) * N + x + a] = tint;
+  cells.forEach(([a, c], i) => { b[(y + c) * N + x + a] = tint + 10 * (flowers?.[i] || 0); });
   const rows = [];
   const cols = [];
   for (let i = 0; i < N; i++) {
@@ -72,7 +76,16 @@ export function bestPlace(board, cells) {
 }
 
 // Three pieces that can all go down, one after the other, on this board.
-export function dealThree(board, r) {
+// want: the flowers still asked for, some of them come sewn on the pieces.
+export function dealThree(board, r, want = []) {
+  const dress = id => {
+    const h = { id, tint: r.int(0, 5) };
+    if (!want.length || !r.chance(0.8)) return h;
+    const cells = PIECES[id][0].length;
+    h.f = new Array(cells).fill(0);
+    for (const i of r.sample(Array.from({ length: cells }, (_, k) => k), cells > 3 && r.chance(0.5) ? 2 : 1)) h.f[i] = r.pick(want);
+    return h;
+  };
   const total = PIECES.reduce((t, p) => t + p[1], 0);
   const one = () => { let k = r() * total; for (let i = 0; i < PIECES.length; i++) { k -= PIECES[i][1]; if (k <= 0) return i; } return 0; };
   for (let t = 0; t < 60; t++) {
@@ -84,9 +97,9 @@ export function dealThree(board, r) {
       if (!p) { ok = false; break; }
       b = p.board;
     }
-    if (ok) return r.shuffle(ids).map(id => ({ id, tint: r.int(0, 5) }));
+    if (ok) return r.shuffle(ids).map(dress);
   }
-  return [0, 0, 0].map(id => ({ id, tint: r.int(0, 5) }));
+  return [0, 0, 0].map(dress);
 }
 
 export const cellsOf = id => PIECES[id][0];
@@ -98,5 +111,12 @@ export function makeLevel(n) {
   // later quilts start with a few scraps already sewn on
   const scraps = Math.min(Math.max(0, n - 2) * 2, 18);
   for (let i = 0; i < scraps; i++) board[r.int(0, N * N - 1)] = r.int(0, 5);
-  return { board, goal: goalOf(n) };
+  // every third quilt wants flowers gathered instead of rows
+  let gather = null;
+  if (n >= 3 && n % 3 === 0) {
+    const kinds = r.sample([1, 2, 3], n < 9 ? 1 : n < 18 ? 2 : 3);
+    gather = kinds.map(kind => ({ kind, n: Math.round(goalOf(n) * 1.2 / kinds.length) }));
+    board.forEach((v, i) => { if (v >= 0 && r.chance(0.5)) board[i] = v + 10 * r.pick(kinds); });
+  }
+  return { board, goal: goalOf(n), gather };
 }

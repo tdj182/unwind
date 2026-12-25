@@ -1,7 +1,10 @@
 // Color by Number: the drawing is cut into outlined regions, each with a number.
 import { coloring, coloringName, rasterize } from '../logic/pictures.js';
-import { load } from '../core/store.js';
-import { Stage, clamp, lerp, ease, isLight } from '../core/stage.js';
+import { load, save, drop } from '../core/store.js';
+import { Stage, clamp, lerp, ease, isLight, lighter } from '../core/stage.js';
+import { still, grain, shaded, whenDressed } from '../core/skin.js';
+import { Fx } from '../core/fx.js';
+import { made } from '../core/wallet.js';
 import { el } from '../core/ui.js';
 
 const RES = 1200;
@@ -89,8 +92,26 @@ export function regions(sheet, n = RES, tiny = TINY) {
     if (!colors.includes(color)) colors.push(color);
     list.push({ c: colors.indexOf(color), x: at % n + 0.5, y: Math.floor(at / n) + 0.5, r: top / 5, size: from[k + 1] - from[k] });
   }
-  return { n, label, order, from, list, colors };
+  return { n, label, order, from, list, colors, far };
 }
+
+// Paint is never quite even: a little darker where it pools against a line,
+// with the stroke of the brush in it. 0 to 31 for every pixel, 20 is the color.
+const TONES = 32;
+function strokes(far, n) {
+  const tone = new Uint8Array(n * n);
+  const pool = Array.from({ length: 80 }, (_, d) => -8.5 * Math.exp(-d / 26) - 5 * Math.exp(-d / 7));
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const p = y * n + x;
+    const wave = Math.sin((x * 0.86 + y * 0.5) * 0.31 + Math.sin(x * 0.013) * 5) * 0.9 + Math.sin((x * 0.5 - y * 0.86) * 0.045 + Math.sin(y * 0.021) * 2) * 1.5 + Math.sin(x * 0.9 + y * 1.7) * 0.5;
+    tone[p] = clamp(Math.round(22.5 + pool[Math.min(79, far[p])] + wave), 0, TONES - 1);
+  }
+  return tone;
+}
+const mixes = hex => {
+  const c = rgb(hex);
+  return Uint32Array.from({ length: TONES }, (_, i) => { const t = (i - 20) / 31; return pack(c.map(v => Math.round(t < 0 ? v * (1 + t * 0.62) : v + (255 - v) * t * 0.5))); });
+};
 
 export function start(ctx) {
   let stage = null;
@@ -106,12 +127,20 @@ export function start(ctx) {
   const marks = document.createElement('canvas');
   let px = null;
   let img = null;
+  let tone = null;
+  let inks = null;
+  let trail = []; // spots in the order they were colored
+  let brush = false;
+  let sheetCv = null;
+  let grainCv = null;
+  const fx = new Fx();
   let pulse = null;
   let lineAlpha = 1;
   let streak = 0;
   let sized = false;
   let tick = 0;
 
+  const undress = whenDressed(() => { sheetCv = grainCv = null; stage?.wake(); });
   ctx.stageEl.append(el('p', { class: 'wait' }, 'Drawing the lines...'));
   const boot = setTimeout(build, 30);
 
@@ -120,13 +149,15 @@ export function start(ctx) {
     const { n, label, list } = pic;
     ctx.stageEl.replaceChildren();
     filled = new Uint8Array(list.length);
-    for (const k of ctx.saved?.done || []) if (k < list.length) filled[k] = 1;
+    for (const k of ctx.saved?.done || []) if (k < list.length && !filled[k]) { filled[k] = 1; trail.push(k); }
+    tone = strokes(pic.far, n);
+    pic.far = null;
+    inks = pic.colors.map(mixes);
     paint.width = paint.height = lines.width = lines.height = marks.width = marks.height = n;
     const pc = paint.getContext('2d');
     img = pc.createImageData(n, n);
     px = new Uint32Array(img.data.buffer);
-    const ink = pic.colors.map(c => pack(rgb(c)));
-    for (let p = 0; p < n * n; p++) px[p] = filled[label[p]] ? ink[list[label[p]].c] : PAPER;
+    for (let p = 0; p < n * n; p++) px[p] = filled[label[p]] ? inks[list[label[p]].c][tone[p]] : PAPER;
     pc.putImageData(img, 0, 0);
     const lc = lines.getContext('2d');
     const li = lc.createImageData(n, n);
@@ -152,7 +183,7 @@ export function start(ctx) {
 
     bar = el('div', { class: 'swatches', role: 'group', 'aria-label': 'Colors' });
     pic.colors.forEach((c, i) => {
-      bar.append(el('button', { class: 'sw', style: `--s:${c};--t:${isLight(c) ? '#2a2444' : '#fff'}`, 'aria-label': `Color ${i + 1}`, onclick: () => { ctx.play('tap'); choose(i); } }, el('span', {}, String(i + 1))));
+      bar.append(el('button', { class: 'sw', style: `--s:${c};--t:${isLight(lighter(c, 0.12)) ? '#2a2444' : '#fff'}`, 'aria-label': `Color ${i + 1}`, onclick: () => { ctx.play('tap'); choose(i); } }, el('span', {}, String(i + 1))));
     });
     ctx.stageEl.after(bar);
     over = filled.every(Boolean);
@@ -169,9 +200,9 @@ export function start(ctx) {
     if (over) ctx.note('Finished. Pick another picture, or start this one over from the menu.');
   }
 
-  const home = () => { const k = Math.min(stage.w - 20, stage.hh - 12) / pic.n; return { k, x: (stage.w - k * pic.n) / 2, y: (stage.hh - k * pic.n) / 2 }; };
+  const home = () => { const k = Math.min(stage.w - 34, stage.hh - 34) / pic.n; return { k, x: (stage.w - k * pic.n) / 2, y: (stage.hh - k * pic.n) / 2 }; };
   function size() {
-    const h = stage ? home() : { k: Math.min(this_w() - 20, this_h() - 12) / pic.n };
+    const h = stage ? home() : { k: Math.min(this_w() - 34, this_h() - 34) / pic.n };
     if (!stage) { V.k = V.min = h.k; V.x = (this_w() - h.k * pic.n) / 2; V.y = (this_h() - h.k * pic.n) / 2; return; }
     if (!sized || V.k <= V.min * 1.02) { Object.assign(V, h); sized = true; }
     V.min = h.k;
@@ -236,7 +267,11 @@ export function start(ctx) {
   function fill(k, at) {
     const { n, order, from, list, colors } = pic;
     filled[k] = 1;
-    const ink = pack(rgb(colors[list[k].c]));
+    const ink = inks[list[k].c];
+    trail.push(k);
+    const mid = { x: V.x + at.x * V.k, y: V.y + at.y * V.k };
+    fx.ring(mid.x, mid.y, clamp(list[k].r * V.k * 1.6, 14, 60), lighter(colors[list[k].c], 0.35), 0.4);
+    fx.burst(mid.x, mid.y, { n: 5, kind: 'dot', colors: [colors[list[k].c], lighter(colors[list[k].c], 0.4)], speed: 90, size: 4, life: 0.5 });
     ctx.play('pop', streak++ % 12);
     ctx.buzz(5);
     // spread out from the finger
@@ -264,14 +299,12 @@ export function start(ctx) {
     let shown = 0;
     stage.tween({ dur: 0.26, fn: ease.line, on: t => {
       const to = Math.ceil(t * 12);
-      for (; shown < to; shown++) for (const p of rings[shown]) px[p] = ink;
+      for (; shown < to; shown++) for (const p of rings[shown]) px[p] = ink[tone[p]];
       pc.putImageData(img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }, done: () => { if (!dead) shadeSoon(); } });
     tally();
-    const done = [];
-    filled.forEach((f, i) => { if (f) done.push(i); });
-    ctx.keep({ done, fin: done.length === list.length });
-    if (done.length === list.length) return finish();
+    ctx.keep({ done: trail, fin: trail.length === list.length });
+    if (trail.length === list.length) return finish();
     if (!left(list[k].c)) {
       ctx.play('match');
       const c = nextColor(list[k].c);
@@ -282,22 +315,59 @@ export function start(ctx) {
   let soon = 0;
   function shadeSoon() { clearTimeout(soon); soon = setTimeout(() => { if (!dead) { shade(); stage.wake(); } }, 40); }
 
+  // plays the whole coloring back, quickly
+  async function replay() {
+    const { n, order, from, list } = pic;
+    const pc = paint.getContext('2d');
+    px.fill(PAPER);
+    let shown = 0;
+    let sung = 0;
+    await stage.tween({ dur: clamp(trail.length * 0.03, 1.4, 3.4), fn: ease.line, on: t => {
+      const to = Math.ceil(t * trail.length);
+      for (; shown < to; shown++) { const k = trail[shown]; const ink = inks[list[k].c]; for (let i = from[k]; i < from[k + 1]; i++) px[order[i]] = ink[tone[order[i]]]; }
+      if (t - sung > 0.07) { sung = t; ctx.play('stitch', Math.floor(t * 14)); }
+      pc.putImageData(img, 0, 0, 0, 0, n, n);
+    } });
+  }
+  function picture(size, line = 0.25) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    const c = cv.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(paint, 0, 0, size, size);
+    c.globalAlpha = line;
+    c.drawImage(lines, 0, 0, size, size);
+    return cv;
+  }
+  // the last dozen are kept small, to hang in the cottage
+  function hang() {
+    try {
+      let url = picture(256, 0.3).toDataURL('image/webp', 0.8);
+      if (!url.startsWith('data:image/webp')) url = picture(256, 0.3).toDataURL('image/jpeg', 0.8);
+      save('art:' + ctx.level, { url, at: Date.now() });
+      const all = Object.keys(localStorage).filter(k => k.startsWith('unwind:art:')).map(k => k.slice(7)).sort((x, y) => load(y).at - load(x).at);
+      all.slice(12).forEach(drop);
+    } catch { /* no room: the cottage shows its own pictures */ }
+  }
+
   async function finish() {
     over = true;
     pick = -1;
     [...bar.children].forEach(b => b.classList.remove('on'));
     glide(home());
-    await stage.tween({ dur: 0.9, on: t => { lineAlpha = 1 - t * 0.75; } });
+    await stage.tween({ dur: 0.55, fn: ease.line });
     if (dead) return;
-    const shot = document.createElement('canvas');
-    shot.width = shot.height = 520;
+    await replay();
+    if (dead) return;
+    ctx.play('big');
+    const b = home();
+    for (let i = 0; i < 14; i++) fx.burst(b.x + Math.random() * b.k * pic.n, b.y + Math.random() * b.k * pic.n, { n: 3, colors: ['#ffffff', '#fff3bf', '#ffd257'], speed: 50, size: 10, life: 0.9 });
+    await stage.tween({ dur: 0.7, on: t => { lineAlpha = 1 - t * 0.75; } });
+    if (dead) return;
+    hang();
+    const shot = picture(520);
     shot.className = 'shot';
-    const c = shot.getContext('2d');
-    c.imageSmoothingQuality = 'high';
-    c.drawImage(paint, 0, 0, 520, 520);
-    c.globalAlpha = 0.25;
-    c.drawImage(lines, 0, 0, 520, 520);
-    ctx.win({ title: coloringName(ctx.level), body: shot, wait: 300 });
+    ctx.win({ title: coloringName(ctx.level), text: made()['sitting/art'] === undefined ? 'It will hang in the cottage, once there are frames.' : 'It hangs in the cottage now.', body: shot, wait: 300 });
   }
 
   function regionAt(p, reach = 0) {
@@ -340,10 +410,19 @@ export function start(ctx) {
     draw(c, dt) {
       tick += dt;
       const s = V.k * pic.n;
-      c.fillStyle = 'rgba(42,36,68,.15)';
-      c.fillRect(V.x - 6, V.y - 2, s + 12, s + 12);
-      c.fillStyle = '#fff';
-      c.fillRect(V.x - 6, V.y - 6, s + 12, s + 12);
+      // a sheet of heavy paper, taped to the table
+      sheetCv ||= still(500, 500, q => {
+        q.beginPath(); q.rect(27, 27, 446, 446);
+        shaded(q, '#fffdf8', { blur: 18, dy: 7, alpha: 0.42 });
+        q.beginPath(); q.rect(27, 27, 446, 446); grain(q, 'paper', { scale: 0.5 });
+        for (const [x, y, r, k] of [[40, 40, -0.78, '#f7b7c6'], [460, 40, 0.78, '#b9e0ee'], [40, 460, 0.78, '#cfe6b5'], [460, 460, -0.78, '#fbdf9c']]) {
+          q.save(); q.translate(x, y); q.rotate(r); q.beginPath();
+          q.moveTo(-34, -10); for (let i = 0; i <= 5; i++) q.lineTo(i % 2 ? 34 : 31, -10 + i * 4); for (let i = 0; i <= 5; i++) q.lineTo(i % 2 ? -34 : -31, 10 - i * 4); q.closePath();
+          q.globalAlpha = 0.85; q.fillStyle = k; q.fill(); grain(q, 'linen', { scale: 0.25, alpha: 0.7 }); q.restore();
+        }
+      }, 2);
+      const e = s / 420; // the drawing itself is 420 of the 500 across
+      c.drawImage(sheetCv, V.x - 40 * e, V.y - 40 * e, 500 * e, 500 * e);
       c.imageSmoothingEnabled = true;
       c.imageSmoothingQuality = 'high';
       c.drawImage(paint, V.x, V.y, s, s);
@@ -351,6 +430,9 @@ export function start(ctx) {
       c.globalAlpha = lineAlpha;
       c.drawImage(lines, V.x, V.y, s, s);
       c.globalAlpha = 1;
+      grainCv ||= still(420, 420, q => { q.beginPath(); q.rect(0, 0, 420, 420); grain(q, 'paper', { scale: 0.42 }); grain(q, 'linen', { scale: 0.24, alpha: 0.35 }); }, 2);
+      c.drawImage(grainCv, V.x, V.y, s, s);
+      if (ctx.eve) { c.fillStyle = `rgba(46,30,66,${0.05 + 0.13 * lineAlpha})`; c.fillRect(V.x, V.y, s, s); }
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       let font = 0;
@@ -380,8 +462,10 @@ export function start(ctx) {
         c.stroke();
         c.globalAlpha = 1;
       }
-      return false;
+      return fx.draw(c, dt);
     },
+    // a drag that starts on a spot of the chosen color brushes, any other looks around
+    down(p) { const g = over ? null : regionAt(p, 8); brush = g?.good ? g : V.k <= V.min * 1.03; },
     tap(p) {
       if (over) return;
       const g = regionAt(p, 13);
@@ -393,18 +477,24 @@ export function start(ctx) {
     },
     move(p, d) {
       if (d.moved < 9) return;
-      if (V.k > V.min * 1.03) { V.x += d.dx; V.y += d.dy; keepIn(); } else if (!over) { const g = regionAt(p); if (g?.good) fill(g.k, g); }
+      if (!brush) { V.x += d.dx; V.y += d.dy; keepIn(); return; }
+      if (over) return;
+      if (brush.good) { if (!filled[brush.k]) fill(brush.k, brush); brush = true; ctx.note(''); }
+      const steps = Math.ceil(Math.hypot(d.dx, d.dy) / 6);
+      for (let i = 1; i <= steps && !over; i++) { const g = regionAt({ x: p.x - d.dx * (1 - i / steps), y: p.y - d.dy * (1 - i / steps) }); if (g?.good) fill(g.k, g); }
     },
     pinch(g) { V.x += g.dx; V.y += g.dy; zoomAt(g.x, g.y, g.scale); },
     wheel(p, dy) { zoomAt(p.x, p.y, Math.exp(-dy * 0.0016)); },
   };
 
   return {
-    destroy() { dead = true; clearTimeout(boot); clearTimeout(soon); stage?.destroy(); bar?.remove(); paint.width = lines.width = marks.width = 1; },
+    destroy() { dead = true; undress(); clearTimeout(boot); clearTimeout(soon); stage?.destroy(); bar?.remove(); paint.width = lines.width = marks.width = 1; },
     test: {
       ready: () => !!stage,
       step: () => { const k = filled.findIndex(f => !f); if (k < 0) return false; const r = pic.list[k]; pick = r.c; fill(k, r); return true; },
       left: () => filled.reduce((t, f) => t + (f ? 0 : 1), 0),
+      pick: () => pick,
+      aim: () => { const i = pic.list.findIndex((r, k) => !filled[k] && r.c === pick); if (i < 0) return null; const r = pic.list[i]; return [[{ x: V.x + r.x * V.k, y: V.y + r.y * V.k }]]; },
       info: () => ({ spots: pic.list.length, colors: pic.colors.length, small: pic.list.filter(r => r.r < 6).length }),
     },
   };

@@ -1,8 +1,10 @@
 // Tidy Up: rub the grime away, toss the trash, put things back on their shadows.
-import { makeLevel, FLOOR } from '../logic/rooms.js';
+import { makeLevel, sky, FLOOR } from '../logic/rooms.js';
 import { makeRng } from '../core/rng.js';
-import { Stage, clamp, lerp, ease, itemImage } from '../core/stage.js';
+import { Stage, clamp, lerp, ease, itemImage, roundRect } from '../core/stage.js';
 import { el } from '../core/ui.js';
+import { still, grain, shaded, whenDressed } from '../core/skin.js';
+import { Fx } from '../core/fx.js';
 
 const W = 360;
 const H = 560;
@@ -24,6 +26,30 @@ function shadow(id, im) {
   return cv;
 }
 
+// a ball of fluff with ears
+function paintBunny(c, s, look) {
+  const r = s * 0.36;
+  const hair = (x, y, q, n, tone, seed) => {
+    const k = makeRng(seed);
+    c.strokeStyle = tone; c.lineCap = 'round';
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283 + k.range(-0.2, 0.2); const d = q * k.range(0.55, 1); const l = q * k.range(0.22, 0.42); c.lineWidth = s * 0.028; c.beginPath(); c.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d); c.quadraticCurveTo(x + Math.cos(a + 0.25) * (d + l * 0.6), y + Math.sin(a + 0.25) * (d + l * 0.6), x + Math.cos(a) * (d + l), y + Math.sin(a) * (d + l)); c.stroke(); }
+  };
+  for (const e of [-1, 1]) { // ears
+    c.save(); c.translate(e * r * 0.42, -r * 0.7); c.rotate(e * 0.24);
+    c.fillStyle = '#8f8798'; c.beginPath(); c.ellipse(0, -r * 0.42, r * 0.2, r * 0.56, 0, 0, 7); c.fill();
+    c.fillStyle = '#d3a9b8'; c.beginPath(); c.ellipse(0, -r * 0.36, r * 0.09, r * 0.36, 0, 0, 7); c.fill();
+    c.restore();
+  }
+  const g = c.createRadialGradient(-r * 0.3, -r * 0.4, r * 0.1, 0, 0, r * 1.1);
+  g.addColorStop(0, '#c9c2d0'); g.addColorStop(0.7, '#a29aab'); g.addColorStop(1, '#857c90');
+  c.fillStyle = g; c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
+  hair(0, 0, r, 46, '#a79fb0', 3); hair(0, 0, r * 0.85, 34, '#c4bdcb', 5); hair(0, r * 0.1, r * 0.6, 20, '#8d8497', 9);
+  c.fillStyle = '#2f2740';
+  for (const e of [-1, 1]) { c.beginPath(); if (look) c.arc(e * r * 0.34, -r * 0.04, r * 0.13, 0, 7); else c.ellipse(e * r * 0.34, -r * 0.02, r * 0.14, r * 0.04, 0, 0, 7); c.fill(); }
+  c.fillStyle = '#fff'; if (look) for (const e of [-1, 1]) { c.beginPath(); c.arc(e * r * 0.34 - r * 0.04, -r * 0.09, r * 0.045, 0, 7); c.fill(); }
+  c.fillStyle = '#e59bb0'; c.beginPath(); c.ellipse(0, r * 0.18, r * 0.09, r * 0.06, 0, 0, 7); c.fill();
+}
+
 export function start(ctx) {
   const level = makeLevel(ctx.level);
   const things = level.things.map(t => ({ ...t, done: false, lift: 0 }));
@@ -34,6 +60,8 @@ export function start(ctx) {
   });
   for (const i of ctx.saved?.things || []) if (things[i]) things[i].done = true;
   for (const i of ctx.saved?.grime || []) if (grime[i]) grime[i].done = true;
+  const bunnies = level.bunnies.map((b, i) => ({ ...b, done: !!ctx.saved?.bunnies?.includes(i), wait: 1 + Math.random() * 2, t: 1, fx: b.x, fy: b.y, tx: b.x, ty: b.y }));
+  const fx = new Fx();
   const L = { k: 1, x: 0, y: 0 };
   const dirt = document.createElement('canvas');
   const sparks = [];
@@ -48,17 +76,20 @@ export function start(ctx) {
   let over = false;
   let stage = null;
 
+  sky.night = ctx.eve;
   const art = new Image();
-  art.onload = () => stage?.wake();
+  art.onload = () => { L.room = null; stage?.wake(); };
   art.src = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1680" viewBox="0 0 ${W} ${H}">${level.room.art(level.wall)}</svg>`);
   for (const t of [...things, BIN, BASKET, { id: 'sponge' }]) itemImage(t.id, () => stage?.wake());
 
-  const total = things.length + grime.length;
-  const count = () => things.filter(t => t.done).length + grime.filter(g => g.done).length;
+  const total = things.length + grime.length + bunnies.length;
+  const count = () => [things, grime, bunnies].reduce((t, l) => t + l.filter(q => q.done).length, 0);
   clean = count() / total;
 
   function layout(w, h) {
-    L.k = Math.min((w - 16) / W, (h - 6) / H);
+    L.w = w; L.h = h;
+    L.room = L.mount = null;
+    L.k = Math.min((w - 22) / W, (h - 16) / H);
     L.x = (w - W * L.k) / 2;
     L.y = (h - H * L.k) / 2;
     paintDirt();
@@ -83,6 +114,22 @@ export function start(ctx) {
       for (let q = 1; q <= 4; q++) { c.beginPath(); for (let i = 0; i <= 5; i++) { const a = i / 5 * Math.PI / 2; const d = g.r * (0.45 * q) * (i % 2 ? 0.95 : 1); const x = ox + sx * Math.cos(a) * d; const y = oy + Math.sin(a) * d; if (i) { const m = (i - 0.5) / 5 * Math.PI / 2; c.quadraticCurveTo(ox + sx * Math.cos(m) * d * 0.86, oy + Math.sin(m) * d * 0.86, x, y); } else c.moveTo(x, y); } c.stroke(); }
       return;
     }
+    if (g.kind !== 'spill') { // soft edges: dust and smears fade out
+      for (let i = 0; i < 9; i++) {
+        const a = r() * 6.283;
+        const d = g.r * r() * 0.5;
+        const q = g.r * r.range(0.55, 0.95);
+        const x = g.x + Math.cos(a) * d;
+        const y = g.y + Math.sin(a) * d;
+        const s = c.createRadialGradient(x, y, 0, x, y, q);
+        const tone = g.kind === 'dust' ? '128,116,136' : '126,142,104';
+        s.addColorStop(0, `rgba(${tone},.34)`); s.addColorStop(0.6, `rgba(${tone},.26)`); s.addColorStop(1, `rgba(${tone},0)`);
+        c.fillStyle = s; c.beginPath(); c.arc(x, y, q, 0, 7); c.fill();
+      }
+      c.strokeStyle = g.kind === 'dust' ? 'rgba(92,82,102,.6)' : 'rgba(96,108,74,.4)'; c.lineCap = 'round'; c.lineWidth = 1.3;
+      for (let i = 0; i < 12; i++) { const a = r() * 6.283; const d = g.r * r() * 0.85; const x = g.x + Math.cos(a) * d; const y = g.y + Math.sin(a) * d; c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + r.range(-7, 7), y + r.range(-7, 7), x + r.range(-11, 11), y + r.range(-6, 6)); c.stroke(); }
+      return;
+    }
     const tint = g.kind === 'dust' ? ['#8b8194', 0.5] : g.kind === 'smudge' ? ['#8d9a76', 0.55] : [r.pick(['#8a5a3b', '#7a9a45', '#b0506e', '#a5762c']), 0.78];
     c.fillStyle = tint[0];
     c.globalAlpha = tint[1];
@@ -93,8 +140,12 @@ export function start(ctx) {
     for (let i = 0; i < n; i++) { const [x0, y0] = at(i); const [x1, y1] = at((i + 1) % n); if (!i) c.moveTo((x0 + at(n - 1)[0]) / 2, (y0 + at(n - 1)[1]) / 2); c.quadraticCurveTo(x0, y0, (x0 + x1) / 2, (y0 + y1) / 2); }
     c.fill();
     for (let i = 0; i < 8; i++) { const a = r() * 6.283; const d = g.r * r.range(1.05, 1.4); c.beginPath(); c.arc(g.x + Math.cos(a) * d, g.y + Math.sin(a) * d, r.range(1.5, 4.5), 0, 7); c.fill(); }
+    // wet: a lit rim and a shine
+    c.globalAlpha = 0.5; c.strokeStyle = '#fff'; c.lineWidth = 2.2; c.lineCap = 'round';
+    c.beginPath(); c.arc(g.x, g.y, g.r * 0.7, 3.5, 4.7); c.stroke();
+    c.globalAlpha = 0.25; c.fillStyle = '#2a1430'; c.beginPath(); c.ellipse(g.x + g.r * 0.1, g.y + g.r * 0.3, g.r * 0.6, g.r * 0.4, 0.2, 0, 7); c.fill();
     c.globalAlpha = tint[1] * 0.45;
-    c.fillStyle = g.kind === 'spill' ? '#fff' : '#5c5468';
+    c.fillStyle = '#fff';
     for (let i = 0; i < 9; i++) { const a = r() * 6.283; const d = g.r * r() * 0.8; c.beginPath(); c.arc(g.x + Math.cos(a) * d, g.y + Math.sin(a) * d, r.range(1.5, 4), 0, 7); c.fill(); }
     c.globalAlpha = 1;
   }
@@ -127,13 +178,59 @@ export function start(ctx) {
 
   function draw(c, dt) {
     tick += dt;
+    for (const b of bunnies) {
+      if (b.done || over) continue;
+      if (b.t < 1) { b.t = Math.min(1, b.t + dt * 2.6); b.x = lerp(b.fx, b.tx, b.t); b.y = lerp(b.fy, b.ty, b.t); } else if ((b.wait -= dt) < 0) {
+        b.wait = Math.random() < 0.55 ? 0.05 : 1.4 + Math.random() * 2.2; // a few hops, then a rest
+        const a = Math.random() * 6.283;
+        Object.assign(b, { fx: b.x, fy: b.y, t: 0, tx: clamp(b.x + Math.cos(a) * 46, 30, W - 30), ty: clamp(b.y + Math.sin(a) * 24, FLOOR + 10, H - 40) });
+      }
+    }
+    // the room stands in a cream mount, like a picture
+    L.mount ||= still(L.w, L.h, q => {
+      roundRect(q, L.x - 7, L.y - 5, W * L.k + 14, H * L.k + 12, 20);
+      shaded(q, ctx.eve ? '#d8c8a8' : '#fffaf0', { blur: 18, dy: 7, alpha: 0.36 });
+      grain(q, 'linen', { scale: 0.35 });
+    });
+    c.drawImage(L.mount, 0, 0, L.w, L.h);
     c.save();
     c.translate(L.x, L.y);
     c.scale(L.k, L.k);
     scene(c);
     c.restore();
     if (!before && art.complete && art.naturalWidth && things.every(t => itemImage(t.id).complete)) before = snap();
-    return !!held || !!nudge;
+    const flying = fx.draw(c, dt);
+    return !!held || !!nudge || flying || (!over && bunnies.some(b => !b.done));
+  }
+  function paintRoom(c) {
+    c.drawImage(art, 0, 0, W, H);
+    const out = level.room.outside;
+    c.beginPath(); c.rect(0, 0, W, 400); grain(c, 'paper', { scale: 0.45, alpha: out ? 0.5 : 0.95 });
+    c.beginPath(); c.rect(0, 400, W, 160); grain(c, out ? 'felt' : 'wood', { scale: 0.42, alpha: out ? 0.9 : 0.75 });
+    let g = c.createLinearGradient(0, 400, 0, 452); // where wall meets floor
+    g.addColorStop(0, 'rgba(50,22,44,.26)'); g.addColorStop(1, 'rgba(50,22,44,0)');
+    c.fillStyle = g; c.fillRect(0, 400, W, 60);
+    if (!ctx.eve) { // sun through the window, across the wall and floor
+      c.save();
+      c.globalCompositeOperation = 'soft-light';
+      g = c.createLinearGradient(40, 0, 330, 560);
+      g.addColorStop(0, 'rgba(255,250,214,.95)'); g.addColorStop(1, 'rgba(255,236,190,.25)');
+      c.fillStyle = g;
+      for (const [a, b] of [[30, 66], [106, 60]]) { c.beginPath(); c.moveTo(a, 0); c.lineTo(a + b, 0); c.lineTo(a + b + 176, H); c.lineTo(a + 150, H); c.closePath(); c.fill(); }
+      c.restore();
+    }
+    g = c.createRadialGradient(W * 0.45, H * 0.36, 120, W / 2, H / 2, 380);
+    g.addColorStop(0, 'rgba(255,248,226,.1)'); g.addColorStop(0.55, 'rgba(60,26,50,0)'); g.addColorStop(1, 'rgba(60,26,50,.3)');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+  }
+  // lamplight over everything in the evening
+  function lamplight(c) {
+    c.save();
+    c.globalCompositeOperation = 'multiply';
+    const g = c.createRadialGradient(W * 0.5, H * 0.42, 40, W * 0.5, H * 0.45, 400);
+    g.addColorStop(0, '#fff3da'); g.addColorStop(0.4, '#ecd0bd'); g.addColorStop(1, '#756a9c');
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.restore();
   }
   function scene(c) {
     c.save();
@@ -142,7 +239,10 @@ export function start(ctx) {
     c.fillStyle = '#eee';
     c.fill();
     c.clip();
-    if (art.complete && art.naturalWidth) c.drawImage(art, 0, 0, W, H);
+    if (art.complete && art.naturalWidth) {
+      L.room ||= still(W, H, paintRoom, Math.min(3.2, L.k * (window.devicePixelRatio || 1)));
+      c.drawImage(L.room, 0, 0, W, H);
+    }
     // shadows waiting for their things
     for (const t of things) {
       if (t.kind !== 'home' || t.done) continue;
@@ -188,6 +288,17 @@ export function start(ctx) {
       for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; const q = i % 2 ? r * 0.35 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
       c.closePath(); c.fill(); c.stroke();
     }
+    for (const b of bunnies) {
+      if (b.done) continue;
+      const up = Math.sin(b.t * Math.PI) * 15;
+      const flat = b.t < 1 ? 1 : 1 + Math.sin(tick * 3 + b.s) * 0.03;
+      c.fillStyle = 'rgba(42,30,60,.24)'; c.beginPath(); c.ellipse(b.x, b.y + b.s * 0.34, b.s * (0.36 - up * 0.006), b.s * 0.09, 0, 0, 7); c.fill();
+      if (nudge?.b === b) { c.fillStyle = 'rgba(255,246,190,.6)'; c.beginPath(); c.arc(b.x, b.y - up, b.s * 0.7, 0, 7); c.fill(); }
+      const blink = (tick * 0.7 + b.s) % 3 < 0.12;
+      const art2 = L[blink ? 'bunnyB' : 'bunnyA'] ||= still(80, 80, q => { q.translate(40, 48); paintBunny(q, 80, !blink); }, 3);
+      c.save(); c.translate(b.x, b.y - up); c.scale(b.tx < b.fx ? -1 / flat : 1 / flat, flat); c.drawImage(art2, -b.s * 0.62, -b.s * 0.75, b.s * 1.24, b.s * 1.24); c.restore();
+    }
+    if (ctx.eve) lamplight(c);
     if (held) pic(c, held.t.id, held.x, held.y - 12, held.t.s * lerp(1, 1.25, held.t.lift), lerp(held.t.rot, 0, held.t.lift));
     if (rub) pic(c, 'sponge', rub.x + 6, rub.y + 2, 52, Math.sin(tick * 20) * 0.15);
     c.restore();
@@ -202,7 +313,7 @@ export function start(ctx) {
   }
 
   function keep() {
-    ctx.keep({ things: things.flatMap((t, i) => (t.done ? [i] : [])), grime: grime.flatMap((g, i) => (g.done ? [i] : [])) });
+    ctx.keep({ things: things.flatMap((t, i) => (t.done ? [i] : [])), grime: grime.flatMap((g, i) => (g.done ? [i] : [])), bunnies: bunnies.flatMap((b, i) => (b.done ? [i] : [])) });
     const from = clean;
     const to = count() / total;
     ctx.progress(to);
@@ -244,11 +355,22 @@ export function start(ctx) {
         }
       }
     }
+    if (hit) { const p = scr(x, y); if (Math.random() < 0.6) fx.burst(p.x, p.y, { n: 1, kind: 'bubble', colors: ['#ffffff', '#dff3ff'], speed: 70, size: 7, gravity: -50, life: 0.9, from: 14 }); }
     if (hit && tick - lastWipe > 0.09) { lastWipe = tick; ctx.play('wipe'); }
     rub = { x, y };
   }
 
   const at = p => ({ x: (p.x - L.x) / L.k, y: (p.y - L.y) / L.k });
+  const scr = (x, y) => ({ x: L.x + x * L.k, y: L.y + y * L.k });
+  function catchBunny(b) {
+    b.done = true;
+    const p = scr(b.x, b.y);
+    fx.burst(p.x, p.y, { n: 16, kind: 'fuzz', colors: ['#a59dae', '#c9c2d0', '#8d8497'], speed: 170, size: 8, life: 0.9 });
+    fx.burst(p.x, p.y, { n: 6, colors: ['#fff3bf', '#ffd257'], speed: 130, size: 8 });
+    ctx.play('squeak'); ctx.play('pop', 5); ctx.buzz(14); ctx.count('bunnies');
+    if (nudge?.b === b) nudge = null;
+    keep();
+  }
   function grab(p) {
     const list = things.filter(t => !t.done).sort((a, b) => b.y - a.y);
     let best = null;
@@ -307,6 +429,8 @@ export function start(ctx) {
     down(s) {
       if (over) return;
       const p = at(s);
+      const hop = bunnies.find(b => !b.done && Math.hypot(b.x - p.x, b.y - 6 - p.y) < Math.max(26, b.s * 0.7));
+      if (hop) { catchBunny(hop); return; }
       const t = grab(p);
       if (nudge) nudge = null;
       if (t) {
@@ -322,13 +446,16 @@ export function start(ctx) {
     cancel() { if (held) release(); rub = null; },
     up() { if (held) release(); rub = null; },
   });
+  const undress = whenDressed(() => { L.room = L.mount = null; before = null; stage.wake(); });
+  if (bunnies.some(b => !b.done)) ctx.twist('tidy-bunny', 'Dust bunnies', 'They live under the furniture and hop about on the floor. Tap one to catch it.');
   ctx.progress(clean);
   if (!ctx.saved) ctx.note(ctx.level === 1 ? 'Rub the stains. Drag each thing to its shadow, trash to the can, clothes to the basket.' : level.room.name);
   ctx.tools([
     { id: 'hint', icon: 'hint', label: 'Hint', run: () => {
       const t = things.find(q => !q.done);
       const g = grime.find(q => !q.done);
-      nudge = t ? { t } : g ? { g } : null;
+      const b = bunnies.find(q => !q.done);
+      nudge = t ? { t } : g ? { g } : b ? { b } : null;
       stage.wake();
     } },
     { id: 'wipe', icon: 'sponge', label: 'Wipe all', run: () => {
@@ -338,11 +465,11 @@ export function start(ctx) {
     } },
   ]);
   return {
-    destroy: () => stage.destroy(),
+    destroy: () => { undress(); stage.destroy(); },
     test: {
-      step: () => { const t = things.find(q => !q.done); if (t) { settle(t); return true; } const g = grime.find(q => !q.done); if (!g) return false; g.done = true; paintDirt(); keep(); return true; },
+      step: () => { const t = things.find(q => !q.done); if (t) { settle(t); return true; } const g = grime.find(q => !q.done); if (g) { g.done = true; paintDirt(); keep(); return true; } const b = bunnies.find(q => !q.done); if (!b) return false; catchBunny(b); return true; },
       left: () => total - count(),
-      where: () => ({ things: things.map(t => ({ ...t })), grime: grime.map(g => ({ x: g.x, y: g.y, r: g.r, done: g.done })), L: { ...L }, BIN, BASKET }),
+      where: () => ({ things: things.map(t => ({ ...t })), grime: grime.map(g => ({ x: g.x, y: g.y, r: g.r, done: g.done })), bunnies: bunnies.map(b => ({ x: b.x, y: b.y, done: b.done })), L: { ...L }, BIN, BASKET }),
     },
   };
 }

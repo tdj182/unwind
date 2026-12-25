@@ -1,28 +1,39 @@
 // Shelf Sort: drag things between cubbies, three alike get packed away.
-import { makeLevel, move, solve, done, copy, countLeft } from '../logic/shelf.js';
+import { makeLevel, move, solve, done, copy, countLeft, locked } from '../logic/shelf.js';
 import { makeRng, planner } from '../core/rng.js';
 import { Stage, clamp, lerp, ease, roundRect, itemImage } from '../core/stage.js';
+import { still, grain, plank, hollow, whenDressed, lighter, darker } from '../core/skin.js';
+import { Fx } from '../core/fx.js';
 
-// things in the row behind, in the dark (Safari has no canvas filters)
+const PAINT = ['#8fbcae', '#d99c93', '#9ea3d2', '#d6b577', '#93b9d3', '#c39bc4']; // the backs of the cubbies
+
+// things in the row behind, in the shade (Safari has no canvas filters)
 const dim = new Map();
-function dimmed(id, im) {
-  if (!dim.has(id)) {
+function dimmed(id, im, tone) {
+  const key = id + tone;
+  if (!dim.has(key)) {
     const cv = document.createElement('canvas');
     cv.width = cv.height = 160;
     const c = cv.getContext('2d');
     c.drawImage(im, 0, 0, 160, 160);
     c.globalCompositeOperation = 'source-atop';
-    c.fillStyle = 'rgba(56,30,26,.66)';
+    c.globalAlpha = 0.72;
+    c.fillStyle = tone;
     c.fillRect(0, 0, 160, 160);
-    dim.set(id, cv);
+    dim.set(key, cv);
   }
-  return dim.get(id);
+  return dim.get(key);
 }
 
 export function start(ctx) {
   const level = makeLevel(ctx.level);
   let shelves = ctx.saved?.shelves || copy(level.shelves);
-  const total = countLeft(level.shelves);
+  const total = level.total;
+  const fx = new Fx();
+  const opening = new Map(); // glass doors on their way out
+  const wall = ctx.eve ? darker(PAINT[ctx.level % PAINT.length], 0.42) : PAINT[ctx.level % PAINT.length];
+  const shade = darker(wall, 0.4);
+  const wood = ctx.eve ? '#85583d' : '#c48b55';
   let past = [];
   let held = null; // { j, a, item, x, y, picked } the thing in hand
   let away = new Map(); // "j,a" -> { x, y } offset while an item glides home
@@ -30,10 +41,10 @@ export function start(ctx) {
   const slideIn = new Map(); // cubby -> 0..1 as its next row comes forward
   let nudge = null;
   let tick = 0;
-  let busyUntil = 0;
   let streak = 0;
+  const rattle = { j: -1, t: 0 }; // a locked door that was tapped
   const L = {};
-  const plan = planner(s => solve(s, { tries: 200, seed: 7, budget: 250 }));
+  const plan = planner(s => solve(s, { tries: 200, seed: 7, budget: 250, level }));
   let idea = null;
   const next = () => { idea = plan(shelves); return idea.next; };
   for (const id of new Set(shelves.flat(2).filter(Boolean))) itemImage(id, () => stage?.wake());
@@ -54,6 +65,9 @@ export function start(ctx) {
     L.x = (w - L.cols * L.cw) / 2;
     L.y = (h - best.rows * L.ch) / 2;
     L.rows = best.rows;
+    L.w = w;
+    L.h = h;
+    L.back = L.door = null;
   }
   const cell = j => {
     const row = Math.floor(j / L.cols);
@@ -62,43 +76,118 @@ export function start(ctx) {
   };
   const spot = (j, a) => { const c = cell(j); return { x: c.x + L.cw * (0.195 + a * 0.305), y: c.y + L.ch * 0.9 - L.s * 0.5 }; };
 
-  function item(c, id, x, y, s, { shade = 0, rot = 0 } = {}) {
+  function item(c, id, x, y, s, { behind = 0, rot = 0 } = {}) {
     const im = itemImage(id);
     if (!im.complete || !im.naturalWidth) return;
     c.save();
     c.translate(x, y);
     if (rot) c.rotate(rot);
-    c.drawImage(shade ? dimmed(id, im) : im, -s / 2, -s / 2, s, s);
+    c.drawImage(behind ? dimmed(id, im, shade) : im, -s / 2, -s / 2, s, s);
     c.restore();
+  }
+
+  const PAD = 7;
+  const LIP = 13;
+  const inside = j => { const { x, y } = cell(j); return [x + PAD, y + PAD, L.cw - PAD * 2, L.ch - PAD - LIP]; };
+  // the empty cabinet
+  function paintBack(c) {
+    for (let row = L.rows - 1; row >= 0; row--) {
+      const from = cell(row * L.cols);
+      const n = Math.min(L.cols, shelves.length - row * L.cols);
+      if (row === 0 && L.y > 9) plank(c, from.x - 7, from.y - 8, n * L.cw + 14, 14, { r: 6, tone: lighter(wood, 0.06), shadow: 1 });
+      plank(c, from.x - 1, from.y, n * L.cw + 2, L.ch + (row === L.rows - 1 ? 3 : 1), { r: 7, tone: wood, shadow: 1.3, lip: 2 });
+    }
+    shelves.forEach((_, j) => {
+      const [x, y, w, h] = inside(j);
+      hollow(c, x, y, w, h, { r: 5, tone: wall, deep: 0.85, name: 'paper' });
+      c.save();
+      roundRect(c, x, y, w, h, 5);
+      c.clip();
+      c.fillStyle = 'rgba(255,255,255,.1)'; // painted boards
+      for (let q = 0; q < w; q += 26) c.fillRect(x + q, y, 13, h);
+      let g;
+      if (ctx.eve) { // a little lamp in every cubby
+        g = c.createRadialGradient(x + w / 2, y - 6, 2, x + w / 2, y, w * 0.62);
+        g.addColorStop(0, 'rgba(255,214,140,.62)');
+        g.addColorStop(1, 'rgba(255,190,110,0)');
+        c.fillStyle = g;
+        c.fillRect(x, y, w, h);
+      }
+      // the board things stand on, seen from a little above
+      g = c.createLinearGradient(0, y + h * 0.8, 0, y + h);
+      g.addColorStop(0, darker(wood, 0.36));
+      g.addColorStop(1, darker(wood, 0.06));
+      c.fillStyle = g;
+      c.fillRect(x, y + h * 0.8, w, h * 0.2);
+      c.beginPath();
+      c.rect(x, y + h * 0.8, w, h * 0.2);
+      grain(c, 'wood', { scale: 0.4, x, y });
+      c.restore();
+      plank(c, x - 4, y + h - 1, w + 8, LIP - 3, { r: 4, tone: lighter(wood, 0.12), shadow: 0.5, lip: 2 });
+    });
+  }
+  // a glass door with a cross bar
+  function paintDoor(c) {
+    const w = L.cw - PAD * 2;
+    const h = L.ch - PAD - LIP;
+    c.translate(4, 4);
+    roundRect(c, 0, 0, w, h, 5);
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, 'rgba(255,255,255,.5)');
+    g.addColorStop(0.3, 'rgba(214,232,244,.26)');
+    g.addColorStop(0.34, 'rgba(255,255,255,.46)');
+    g.addColorStop(0.46, 'rgba(255,255,255,.4)');
+    g.addColorStop(0.5, 'rgba(200,222,240,.24)');
+    g.addColorStop(1, 'rgba(190,214,236,.4)');
+    c.fillStyle = g;
+    c.fill();
+    const bar = 7;
+    const t = lighter(wood, 0.16);
+    plank(c, 0, 0, w, bar, { r: 3, tone: t, shadow: 0.4, lip: 1 });
+    plank(c, 0, h - bar, w, bar, { r: 3, tone: t, shadow: 0.4, lip: 1 });
+    plank(c, 0, 0, bar, h, { r: 3, tone: t, shadow: 0.4, lip: 1, up: true });
+    plank(c, w - bar, 0, bar, h, { r: 3, tone: t, shadow: 0.4, lip: 1, up: true });
+  }
+  function padlock(c, x, y, r, n, open) {
+    c.lineCap = 'round';
+    c.strokeStyle = '#7d8495';
+    c.lineWidth = r * 0.3;
+    const up = open * r * 0.45;
+    c.beginPath();
+    c.moveTo(x - r * 0.5, y - up);
+    c.lineTo(x - r * 0.5, y - r * 0.7 - up);
+    c.arc(x, y - r * 0.7 - up, r * 0.5, Math.PI, 0);
+    c.lineTo(x + r * 0.5, y - (open ? r * 0.55 + up : 0));
+    c.stroke();
+    c.strokeStyle = '#c9cedb';
+    c.lineWidth = r * 0.12;
+    c.stroke();
+    c.fillStyle = 'rgba(40,20,40,.3)';
+    roundRect(c, x - r * 0.88, y - r * 0.36, r * 1.8, r * 1.62, r * 0.34); c.fill();
+    const g = c.createLinearGradient(x - r, y, x + r, y + r);
+    g.addColorStop(0, '#ffe38f'); g.addColorStop(0.5, '#e9b23c'); g.addColorStop(1, '#b97f1c');
+    c.fillStyle = g;
+    roundRect(c, x - r * 0.88, y - r * 0.46, r * 1.76, r * 1.58, r * 0.34); c.fill();
+    c.strokeStyle = 'rgba(255,248,214,.8)'; c.lineWidth = 1.2; c.stroke();
+    c.fillStyle = '#5a3510';
+    c.font = `800 ${Math.round(r * 1.2)}px Figtree, sans-serif`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (n) c.fillText(String(n), x, y + r * 0.38);
   }
 
   function draw(c, dt) {
     tick += dt;
-    const pad = 8;
-    // the cabinet
+    c.drawImage(L.back ||= still(L.w, L.h, paintBack), 0, 0, L.w, L.h);
     for (let j = 0; j < shelves.length; j++) {
-      const { x, y } = cell(j);
-      c.fillStyle = '#b9824c';
-      roundRect(c, x + 1, y + 1, L.cw - 2, L.ch - 2, 10);
-      c.fill();
-    }
-    for (let j = 0; j < shelves.length; j++) {
-      const { x, y } = cell(j);
-      c.fillStyle = '#74492f';
-      roundRect(c, x + pad, y + pad, L.cw - pad * 2, L.ch - pad - 11, 6);
-      c.fill();
-      c.fillStyle = '#8a5a3b';
-      roundRect(c, x + pad, y + pad + (L.ch - pad - 11) * 0.62, L.cw - pad * 2, (L.ch - pad - 11) * 0.38, 6);
-      c.fill();
-      c.fillStyle = '#e0ac70';
-      roundRect(c, x + 4, y + L.ch - 12, L.cw - 8, 8, 4);
-      c.fill();
+      const [x, y, w, h] = inside(j);
       const s = shelves[j];
       const come = slideIn.get(j) ?? 1;
-      if (s[1]) s[1].forEach((id, a) => { if (id) { const p = spot(j, a); item(c, id, p.x + L.s * 0.05, p.y - L.s * 0.2, L.s * 0.84, { shade: 1 }); } });
-      if (s.length > 2) {
-        c.fillStyle = 'rgba(255,246,224,.9)';
-        for (let k = 0; k < s.length - 1; k++) { c.beginPath(); c.arc(x + L.cw / 2 + (k - (s.length - 2) / 2) * 9, y + L.ch - 8, 2.4, 0, 7); c.fill(); }
+      const foot = (p, z) => { c.fillStyle = 'rgba(40,18,24,.34)'; c.beginPath(); c.ellipse(p.x, p.y + z * 0.47, z * 0.4, z * 0.085, 0, 0, 7); c.fill(); };
+      if (s[1]) s[1].forEach((id, a) => { if (id) { const p = spot(j, a); item(c, id, p.x + L.s * 0.05, p.y - L.s * 0.2, L.s * 0.84, { behind: 1 }); } });
+      if (s.length > 2) for (let k = 0; k < s.length - 1; k++) { // rows still waiting
+        const qx = x + w / 2 + (k - (s.length - 2) / 2) * 10;
+        c.fillStyle = 'rgba(70,34,20,.5)'; c.beginPath(); c.arc(qx, y + h + 4.4, 3, 0, 7); c.fill();
+        c.fillStyle = '#fff3d6'; c.beginPath(); c.arc(qx, y + h + 3.8, 2.6, 0, 7); c.fill();
       }
       s[0].forEach((id, a) => {
         if (!id || (held && held.j === j && held.a === a)) return;
@@ -106,9 +195,28 @@ export function start(ctx) {
         const off = away.get(j + ',' + a);
         const glow = nudge && nudge[0] === j && nudge[1] === a;
         const hop = glow ? -Math.abs(Math.sin(tick * 5)) * 7 : 0;
-        item(c, id, p.x + (off?.x || 0), p.y + (off?.y || 0) + hop - (1 - come) * L.s * 0.2, L.s * lerp(0.84, 1, come), {});
+        const z = L.s * lerp(0.84, 1, come);
+        if (!off) foot(p, z);
+        if (glow) { c.fillStyle = 'rgba(255,226,130,.5)'; c.beginPath(); c.arc(p.x, p.y, L.s * 0.6, 0, 7); c.fill(); }
+        item(c, id, p.x + (off?.x || 0), p.y + (off?.y || 0) + hop - (1 - come) * L.s * 0.2, z, {});
       });
+      const shutFor = locked(level, shelves, j);
+      const go = opening.get(j);
+      if (shutFor || go !== undefined) {
+        const t = go || 0;
+        const jig = rattle.j === j ? Math.sin(rattle.t * 50) * rattle.t * 14 : 0;
+        c.save();
+        c.globalAlpha = 1 - ease.in(clamp(t * 1.2 - 0.2, 0, 1));
+        c.translate(x + jig, y);
+        c.scale(1 - ease.inOut(t) * 0.82, 1); // swings open on its left edge
+        c.drawImage(L.door ||= still(w + 8, h + 8, paintDoor), -4, -4, w + 8, h + 8);
+        c.restore();
+        c.globalAlpha = 1 - t;
+        padlock(c, x + w / 2 + jig * 1.4, y + h * 0.24 + t * t * L.ch * 0.8, Math.min(15, h * 0.17), shutFor, t > 0 ? 1 : 0);
+        c.globalAlpha = 1;
+      }
     }
+    if (rattle.t > 0) rattle.t = Math.max(0, rattle.t - dt);
     if (nudge) {
       const p = spot(nudge[2], nudge[3]);
       c.strokeStyle = '#ffd257';
@@ -127,24 +235,25 @@ export function start(ctx) {
         roundRect(c, p.x - L.s * 0.48, p.y - L.s * 0.5, L.s * 0.96, L.s, 9);
         c.fill();
       }
+      c.fillStyle = 'rgba(40,18,40,.22)';
+      c.beginPath(); c.ellipse(held.x + 6, held.y + L.s * 0.34, L.s * 0.44, L.s * 0.12, 0, 0, 7); c.fill();
       item(c, held.item, held.x, held.y - L.s * 0.35, L.s * 1.22, { rot: clamp(held.vx * 0.012, -0.25, 0.25) });
     }
     for (const p of pops) {
       const y = p.y - p.t * L.ch * 0.55;
       c.globalAlpha = 1 - ease.in(p.t);
       for (let a = 0; a < 3; a++) item(c, p.id, lerp(p.x[a], p.x[1], ease.out(p.t) * 0.55), y, L.s * (1 + 0.35 * Math.sin(p.t * Math.PI)), {});
-      c.fillStyle = '#ffd257';
-      for (let k = 0; k < 8; k++) { const q = k / 8 * 6.283; c.beginPath(); c.arc(p.x[1] + Math.cos(q) * p.t * L.cw * 0.5, p.y + Math.sin(q) * p.t * L.ch * 0.5, 4 * (1 - p.t), 0, 7); c.fill(); }
       c.globalAlpha = 1;
     }
-    return !!nudge;
+    const flying = fx.draw(c, dt);
+    return !!nudge || flying || rattle.t > 0;
   }
 
   // the free spot nearest to where the thing is held
   function target(x, y) {
     let best = null;
     let near = L.cw * 0.62;
-    shelves.forEach((s, j) => s[0].forEach((v, b) => {
+    shelves.forEach((s, j) => !locked(level, shelves, j) && s[0].forEach((v, b) => {
       if (v !== null && !(held && held.j === j && held.a === b)) return;
       const p = spot(j, b);
       const d = Math.hypot(p.x - x, (p.y - (y - L.s * 0.35)) * 1.1);
@@ -155,6 +264,7 @@ export function start(ctx) {
 
   function place(from, a, to, b, at) {
     past.push(copy(shelves));
+    const doors = shelves.map((_, j) => locked(level, shelves, j));
     const id = shelves[from][0][a];
     const p = spot(to, b);
     const three = [0, 1, 2].map(k => spot(to, k).x);
@@ -173,6 +283,8 @@ export function start(ctx) {
       if (e.clear !== undefined) {
         const pop = { id, x: three, y: p.y, t: 0 };
         pops.push(pop);
+        fx.ring(three[1], p.y, L.cw * 0.42, '#ffe9a8', 0.5);
+        for (const q of three) fx.burst(q, p.y, { n: 6, colors: ['#fff3bf', '#ffd257', '#ffffff'], speed: 130, size: 8, life: 0.8 });
         ctx.play('match');
         ctx.play('pop', streak++);
         ctx.buzz(16);
@@ -184,10 +296,16 @@ export function start(ctx) {
       }
     }
     if (!cleared) streak = 0;
+    doors.forEach((n, j) => {
+      if (!n || locked(level, shelves, j)) return;
+      opening.set(j, 0);
+      stage.tween({ dur: 0.7, delay: 0.25, fn: ease.line, on: t => opening.set(j, t), done: () => opening.delete(j) });
+      stage.tween({ dur: 0.01, delay: 0.25, done: () => { ctx.play('screw'); ctx.play('coin', 4); const [x, y, w, h] = inside(j); fx.burst(x + w / 2, y + h / 2, { n: 10, colors: ['#ffe38f', '#ffffff'], speed: 120, size: 7 }); } });
+    });
     ctx.progress(1 - countLeft(shelves) / total);
     ctx.keep({ shelves });
     if (done(shelves)) ctx.win({ wait: 750 });
-    else if (!shelves.some(s => s[0].includes(null))) stuck();
+    else if (!shelves.some((s, j) => !locked(level, shelves, j) && s[0].includes(null))) stuck();
     return landed;
   }
 
@@ -201,6 +319,7 @@ export function start(ctx) {
     pops.length = 0;
     slideIn.clear();
     away.clear();
+    opening.clear();
     ctx.progress(1 - countLeft(shelves) / total);
     ctx.keep({ shelves });
     stage.fit();
@@ -229,7 +348,7 @@ export function start(ctx) {
   const pickAt = p => {
     let best = null;
     let near = L.s * 0.78;
-    shelves.forEach((s, j) => s[0].forEach((v, a) => { if (!v) return; const q = spot(j, a); const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < near) { near = d; best = [j, a, v]; } }));
+    shelves.forEach((s, j) => !locked(level, shelves, j) && s[0].forEach((v, a) => { if (!v) return; const q = spot(j, a); const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < near) { near = d; best = [j, a, v]; } }));
     return best;
   };
 
@@ -238,7 +357,11 @@ export function start(ctx) {
     size: layout, draw,
     down(p) {
       const g = pickAt(p);
-      if (!g) return;
+      if (!g) {
+        const j = shelves.findIndex((_, q) => { const [x, y, w, h] = inside(q); return locked(level, shelves, q) && p.x > x && p.x < x + w && p.y > y && p.y < y + h; });
+        if (j >= 0) { const n = locked(level, shelves, j); Object.assign(rattle, { j, t: 0.3 }); ctx.play('glass'); ctx.note(`Locked. It opens after ${n} more ${n === 1 ? 'match' : 'matches'}.`); }
+        return;
+      }
       nudge = null;
       ctx.note('');
       held = { j: g[0], a: g[1], item: g[2], x: p.x, y: p.y, vx: 0 };
@@ -261,6 +384,8 @@ export function start(ctx) {
       }
     },
   });
+  const undress = whenDressed(() => { L.back = L.door = null; stage.wake(); });
+  if (level.locks) ctx.twist('shelf-lock', 'Locked doors', 'The number on a padlock says how many matches open it. You can see what is inside, so plan ahead.');
   ctx.progress(1 - countLeft(shelves) / total);
   if (ctx.level === 1) ctx.note('Drag three of the same thing into one cubby.');
 
@@ -270,5 +395,5 @@ export function start(ctx) {
     { id: 'shuffle', icon: 'shuffle', label: 'Shuffle', run: shuffle },
     { id: 'cubby', icon: 'plus', label: 'Add cubby', run: addCubby },
   ]);
-  return { destroy: () => stage.destroy(), test: { step: () => { const m = next(); if (!m) return false; nudge = null; place(...m, spot(m[0], m[1])); return true; }, left: () => countLeft(shelves), busyUntil } };
+  return { destroy: () => { undress(); stage.destroy(); }, test: { step: () => { const m = next(); if (!m) return false; nudge = null; place(...m, spot(m[0], m[1])); return true; }, left: () => countLeft(shelves), aim: () => { const m = next(); if (!m) return null; const a = spot(m[0], m[1]); const b = spot(m[2], m[3]); return [[a, { x: b.x, y: b.y + L.s * 0.35 }]]; } } };
 }

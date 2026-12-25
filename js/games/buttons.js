@@ -1,33 +1,11 @@
 // Loose Buttons: pop buttons off layered felt and sort them into tins.
-import { makeLevel, open, replay, hint, distance, W, H, R, TRAY } from '../logic/buttons.js';
-import { Stage, clamp, lerp, ease, roundRect, darker, lighter } from '../core/stage.js';
+import { makeLevel, open, replay, hint, W, H, R, TRAY } from '../logic/buttons.js';
+import { Stage, clamp, lerp, ease, roundRect } from '../core/stage.js';
+import { still, grain, shaded, plank, hollow, puff, seamBox, sprite, stamp, paintButton, cord, whenDressed, darker, lighter } from '../core/skin.js';
+import { Fx } from '../core/fx.js';
 
 const COLORS = ['#e2496b', '#3e8fe0', '#ffc93c', '#4fb477', '#8f63d6', '#f58634', '#4cc3c9', '#f590b8'];
 const FELT = ['#f3dfb8', '#a9c9ee', '#f4b6b0', '#bfe0b4', '#d5c2ef', '#f7cf94', '#a8dcd6', '#f0c3da'];
-
-export function drawButton(c, x, y, r, color, { shadow = 1, spin = 0 } = {}) {
-  c.save();
-  c.translate(x, y);
-  if (shadow) { c.fillStyle = 'rgba(42,30,60,.25)'; c.beginPath(); c.arc(0, r * 0.22, r * 1.02, 0, 7); c.fill(); }
-  c.fillStyle = darker(color, 0.28);
-  c.beginPath(); c.arc(0, r * 0.1, r, 0, 7); c.fill();
-  c.fillStyle = color;
-  c.beginPath(); c.arc(0, 0, r, 0, 7); c.fill();
-  c.strokeStyle = lighter(color, 0.4);
-  c.lineWidth = r * 0.1;
-  c.beginPath(); c.arc(0, 0, r * 0.88, 3.5, 5.6); c.stroke();
-  c.strokeStyle = darker(color, 0.2);
-  c.lineWidth = r * 0.09;
-  c.beginPath(); c.arc(0, 0, r * 0.64, 0, 7); c.stroke();
-  c.rotate(spin);
-  c.fillStyle = darker(color, 0.62);
-  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { c.beginPath(); c.arc(a * r * 0.23, b * r * 0.23, r * 0.13, 0, 7); c.fill(); }
-  c.strokeStyle = '#fff6e0';
-  c.lineWidth = r * 0.12;
-  c.lineCap = 'round';
-  c.beginPath(); c.moveTo(-r * 0.23, -r * 0.23); c.lineTo(r * 0.23, r * 0.23); c.moveTo(r * 0.23, -r * 0.23); c.lineTo(-r * 0.23, r * 0.23); c.stroke();
-  c.restore();
-}
 
 export function start(ctx) {
   const level = makeLevel(ctx.level);
@@ -44,6 +22,15 @@ export function start(ctx) {
   let streak = 0;
   let closing = false;
   const L = {};
+  const fx = new Fx();
+  // every button is stamped from one picture of its color
+  function drawButton(c, x, y, r, color, { shadow = 1, spin = 0 } = {}) {
+    const hex = COLORS[color];
+    if (shadow) { c.fillStyle = `rgba(34,16,44,${0.3 * shadow})`; c.beginPath(); c.ellipse(x + r * 0.06, y + r * 0.26, r * 1.05, r * 0.98, 0, 0, 7); c.fill(); }
+    const cv = sprite('btn' + hex + color % 3, L.r * 2.3, q => paintButton(q, L.r, hex, { kind: color }));
+    if (!spin) return stamp(c, cv, x, y, r * 2.3);
+    c.save(); c.translate(x, y); c.rotate(spin); stamp(c, cv, 0, 0, r * 2.3); c.restore();
+  }
 
   function snapshot(s) { return { tins: s.tins.map(t => t && { color: t.color, got: t.got.slice() }), tray: s.tray.slice(), queue: s.queue.slice() }; }
 
@@ -57,6 +44,10 @@ export function start(ctx) {
     L.b = Math.min(L.r * 0.92, 19); // button size up in the tins
     L.tinY = top * 0.3;
     L.trayY = top * 0.76;
+    L.h = h;
+    L.back = L.tray = null;
+    L.felt = [];
+    L.tin = {};
   }
   const tinX = i => L.w / 2 + (i - 0.5) * L.b * 9.4;
   const tinSpot = (i, k) => ({ x: tinX(i) + (k - 1) * L.b * 2.35, y: L.tinY + L.b * 0.12 });
@@ -64,121 +55,209 @@ export function start(ctx) {
   const traySpot = k => ({ x: L.w / 2 + (k - (trayN() - 1) / 2) * Math.min(L.b * 2.7, (L.w - 40) / trayN()), y: L.trayY });
   const board = b => ({ x: L.x + b.x * L.k, y: L.y + b.y * L.k });
 
-  function felt(c, p, i, color, drop) {
+  // the linen everything is sewn on
+  function paintBack(c) {
+    const w = W * L.k + 12;
+    const h = H * L.k + 12;
+    const x = L.x - 6;
+    const y = L.y - 6;
+    roundRect(c, x, y, w, h, 16);
+    shaded(c, ctx.eve ? '#8c8198' : '#fdf6e6', { blur: 16, dy: 6, alpha: 0.34 });
+    roundRect(c, x, y, w, h, 16);
+    grain(c, 'linen', { scale: 0.5 });
+    seamBox(c, x + 6, y + 6, w - 12, h - 12, 11, { color: ctx.eve ? '#c7bbd6' : '#7ec4c0', wide: 2 });
+  }
+  function paintFelt(c, p, i) { // on a sheet with room for its shadow
+    const color = ctx.eve ? darker(FELT[(i * 3 + ctx.level) % FELT.length], 0.16) : FELT[(i * 3 + ctx.level) % FELT.length];
+    const w = p.w * L.k;
+    const h = p.h * L.k;
+    const r = p.r * L.k;
+    c.translate(w / 2 + 16, h / 2 + 16);
+    // the shadow falls down the page however the felt is turned
+    const d = c.dpr;
+    roundRect(c, -w / 2, -h / 2, w, h, r);
+    c.save();
+    c.shadowColor = 'rgba(44,20,50,.42)';
+    c.shadowBlur = 9 * d;
+    c.shadowOffsetX = Math.sin(p.a) * 5 * d;
+    c.shadowOffsetY = Math.cos(p.a) * 5 * d;
+    c.fillStyle = darker(color, 0.2);
+    c.fill();
+    c.restore();
+    roundRect(c, -w / 2, -h / 2, w, h, r);
+    c.fillStyle = color;
+    c.fill();
+    c.save();
+    c.clip();
+    c.globalAlpha = 0.3;
+    c.fillStyle = c.strokeStyle = lighter(color, 0.6);
+    const kind = (i * 5 + ctx.level) % 4;
+    if (kind === 1) for (let y = -h / 2 + 7, k = 0; y < h / 2; y += 14, k++) for (let x = -w / 2 + (k % 2 ? 7 : 14); x < w / 2; x += 14) { c.beginPath(); c.arc(x, y, 2.4, 0, 7); c.fill(); }
+    if (kind === 2) for (let x = -w / 2; x < w / 2; x += 16) c.fillRect(x, -h / 2, 7, h);
+    if (kind === 3) { c.lineWidth = 6; for (let x = -w / 2; x < w / 2; x += 18) c.fillRect(x, -h / 2, 6, h); for (let y = -h / 2; y < h / 2; y += 18) c.fillRect(-w / 2, y, w, 6); }
+    c.restore();
+    roundRect(c, -w / 2, -h / 2, w, h, r);
+    grain(c, 'felt', { scale: 0.42, x: i * 31 });
+    roundRect(c, -w / 2, -h / 2, w, h, r);
+    puff(c, -w / 2, -h / 2, w, h, 0.7);
+    c.strokeStyle = lighter(color, 0.45);
+    c.globalAlpha = 0.7;
+    c.lineWidth = 1.2;
+    roundRect(c, -w / 2 + 0.8, -h / 2 + 0.8, w - 1.6, h - 1.6, r);
+    c.stroke();
+    c.globalAlpha = 1;
+    const q = 6;
+    seamBox(c, -w / 2 + q, -h / 2 + q, w - q * 2, h - q * 2, Math.max(2, r - q), { color: darker(color, 0.42), wide: 1.7, on: 6, off: 5 });
+  }
+  function felt(c, p, i, drop) {
     c.save();
     c.translate(L.x + p.x * L.k, L.y + p.y * L.k);
     if (drop) { c.translate(drop.dir * drop.t * 40, drop.t * drop.t * (stage.hh + 200)); c.rotate(drop.dir * drop.t * 1.6); c.globalAlpha = clamp(1.6 - drop.t * 1.5, 0, 1); }
     c.rotate(p.a);
-    const w = p.w * L.k;
-    const h = p.h * L.k;
-    const r = p.r * L.k;
-    c.save();
-    c.rotate(-p.a);
-    c.translate(0, 4);
-    c.rotate(p.a);
-    c.fillStyle = 'rgba(42,30,60,.24)';
-    roundRect(c, -w / 2 - 1, -h / 2 - 1, w + 2, h + 2, r);
-    c.fill();
+    const w = p.w * L.k + 32;
+    const h = p.h * L.k + 32;
+    c.drawImage(L.felt[i] ||= still(w, h, q => paintFelt(q, p, i)), -w / 2, -h / 2, w, h);
     c.restore();
-    c.fillStyle = color;
-    roundRect(c, -w / 2, -h / 2, w, h, r);
+  }
+  // an enamel tin with three wells
+  const TW = () => L.b * 8;
+  const TH = () => L.b * 3.1;
+  function paintTin(c, col) {
+    const w = TW();
+    const h = TH();
+    c.translate(10, 8);
+    roundRect(c, 0, 0, w, h + 4, 14);
+    shaded(c, darker(col, 0.36), { blur: 10, dy: 5, alpha: 0.36 });
+    let g = c.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, lighter(col, 0.3));
+    g.addColorStop(0.25, col);
+    g.addColorStop(1, darker(col, 0.14));
+    roundRect(c, 0, 0, w, h, 14);
+    c.fillStyle = g;
     c.fill();
-    c.strokeStyle = darker(color, 0.14);
+    c.strokeStyle = 'rgba(255,255,255,.65)';
     c.lineWidth = 1.5;
+    roundRect(c, 1, 1, w - 2, h - 2, 13);
     c.stroke();
-    c.strokeStyle = 'rgba(255,255,255,.85)';
-    c.lineWidth = 2;
-    c.lineCap = 'round';
-    c.setLineDash([6, 5]);
-    const q = 6;
-    roundRect(c, -w / 2 + q, -h / 2 + q, w - q * 2, h - q * 2, Math.max(2, r - q));
-    c.stroke();
-    c.setLineDash([]);
-    c.restore();
+    hollow(c, 6, 6, w - 12, h - 12, { r: 9, tone: darker(col, 0.46), deep: 0.9, name: 'felt' });
+    for (let k = 0; k < 3; k++) {
+      const x = w / 2 + (k - 1) * L.b * 2.35;
+      const y = h / 2 + L.b * 0.12;
+      g = c.createRadialGradient(x, y - L.b * 0.2, L.b * 0.1, x, y, L.b);
+      g.addColorStop(0, darker(col, 0.66));
+      g.addColorStop(1, darker(col, 0.5));
+      c.fillStyle = g;
+      c.beginPath(); c.arc(x, y, L.b * 0.9, 0, 7); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,.16)';
+      c.lineWidth = 1.2;
+      c.beginPath(); c.arc(x, y, L.b * 0.9, 0.3, 2.8); c.stroke();
+    }
+  }
+  function paintTray(c) {
+    const a = traySpot(0);
+    const z = traySpot(trayN() - 1);
+    const x = a.x - L.b * 1.65;
+    const w = z.x - a.x + L.b * 3.3;
+    plank(c, x, L.trayY - L.b * 1.45, w, L.b * 2.95, { r: L.b * 1.4, tone: ctx.eve ? '#94664a' : '#cb9660', shadow: 1.1 });
+    hollow(c, x + 5, L.trayY - L.b * 1.45 + 5, w - 10, L.b * 2.95 - 13, { r: L.b * 1.15, tone: '#7a4d31', deep: 0.8 });
+    for (let k = 0; k < trayN(); k++) { const p = traySpot(k); c.fillStyle = 'rgba(30,12,18,.34)'; c.beginPath(); c.arc(p.x, p.y, L.b * 0.88, 0, 7); c.fill(); }
   }
 
   function draw(c, dt) {
     tick += dt;
     if (shake.t > 0) shake.t = Math.max(0, shake.t - dt);
+    c.drawImage(L.back ||= still(L.w, L.h, paintBack), 0, 0, L.w, L.h);
     // tins
     for (let i = 0; i < 2; i++) {
       const t = shown.tins[i];
-      const w = L.b * 8;
-      const h = L.b * 3.1;
-      const x = tinX(i) - w / 2;
-      const y = L.tinY - h / 2;
-      if (!t) { c.fillStyle = 'rgba(42,36,68,.08)'; roundRect(c, x, y, w, h, 12); c.fill(); continue; }
-      const col = COLORS[t.color];
+      const w = TW();
+      const h = TH();
+      if (!t) { c.fillStyle = ctx.eve ? 'rgba(0,0,0,.2)' : 'rgba(60,30,30,.14)'; roundRect(c, tinX(i) - w / 2, L.tinY - h / 2, w, h, 14); c.fill(); continue; }
       const pop = t.pop ?? 1;
       c.save();
       c.translate(tinX(i), L.tinY);
       c.scale(pop, pop);
+      c.drawImage(L.tin[t.color] ||= still(w + 20, h + 26, q => paintTin(q, COLORS[t.color])), -w / 2 - 10, -h / 2 - 8, w + 20, h + 26);
       c.translate(-tinX(i), -L.tinY);
-      c.fillStyle = darker(col, 0.3);
-      roundRect(c, x, y + 4, w, h, 13); c.fill();
-      c.fillStyle = col;
-      roundRect(c, x, y, w, h, 13); c.fill();
-      c.fillStyle = darker(col, 0.42);
-      roundRect(c, x + 6, y + 6, w - 12, h - 12, 9); c.fill();
-      for (let k = 0; k < 3; k++) {
-        const p = tinSpot(i, k);
-        if (t.got[k] !== undefined && !fly.some(f => f.id === t.got[k])) drawButton(c, p.x, p.y, L.b, col, { shadow: 0 });
-        else { c.fillStyle = darker(col, 0.58); c.beginPath(); c.arc(p.x, p.y, L.b * 0.86, 0, 7); c.fill(); }
-      }
+      for (let k = 0; k < 3; k++) if (t.got[k] !== undefined && !fly.some(f => f.id === t.got[k])) { const p = tinSpot(i, k); drawButton(c, p.x, p.y, L.b, t.color, { shadow: 0.6, spin: t.got[k] }); }
       c.restore();
     }
-    // next tins waiting
+    // next tins waiting, as little lids
     shown.queue.slice(0, 5).forEach((q, k) => {
+      const x = L.w / 2 + (k - (Math.min(5, shown.queue.length) - 1) / 2) * 19;
+      const y = L.tinY + L.b * 2 + 7;
+      c.globalAlpha = 1 - k * 0.14;
+      c.fillStyle = darker(COLORS[q], 0.32);
+      roundRect(c, x - 7, y - 3, 14, 9, 3.5); c.fill();
       c.fillStyle = COLORS[q];
-      c.globalAlpha = 1 - k * 0.15;
-      roundRect(c, L.w / 2 + (k - (Math.min(5, shown.queue.length) - 1) / 2) * 17 - 6, L.tinY + L.b * 2 + 3, 12, 8, 3);
-      c.fill();
+      roundRect(c, x - 7, y - 4.5, 14, 9, 3.5); c.fill();
+      c.fillStyle = 'rgba(255,255,255,.5)';
+      roundRect(c, x - 5, y - 3.4, 10, 2, 1); c.fill();
       c.globalAlpha = 1;
     });
     // tray
-    const a = traySpot(0);
-    const z = traySpot(trayN() - 1);
-    const tight = shown.tray.length >= trayN() - 1;
-    c.fillStyle = '#c98f4e';
-    roundRect(c, a.x - L.b * 1.6, L.trayY - L.b * 1.4, z.x - a.x + L.b * 3.2, L.b * 2.8, L.b * 1.4); c.fill();
-    c.fillStyle = tight ? '#a4563c' : '#8a5a3b';
-    roundRect(c, a.x - L.b * 1.35, L.trayY - L.b * 1.18, z.x - a.x + L.b * 2.7, L.b * 2.36, L.b * 1.18); c.fill();
+    c.drawImage(L.tray ||= still(L.w, L.tinY + L.trayY + L.b * 3, paintTray), 0, 0, L.w, L.tinY + L.trayY + L.b * 3);
+    if (shown.tray.length >= trayN() - 1 && !closing) { // nearly full
+      const a = traySpot(0);
+      const z = traySpot(trayN() - 1);
+      c.strokeStyle = '#e2496b';
+      c.globalAlpha = 0.8;
+      c.lineWidth = 2.5;
+      roundRect(c, a.x - L.b * 1.65 + 4, L.trayY - L.b * 1.45 + 4, z.x - a.x + L.b * 3.3 - 8, L.b * 2.95 - 11, L.b * 1.2); c.stroke();
+      c.globalAlpha = 1;
+    }
     for (let k = 0; k < trayN(); k++) {
       const p = traySpot(k);
-      c.fillStyle = 'rgba(42,20,20,.3)';
-      c.beginPath(); c.arc(p.x, p.y, L.b * 0.86, 0, 7); c.fill();
       const id = shown.tray[k];
-      if (id !== undefined && !fly.some(f => f.id === id)) drawButton(c, p.x, p.y, L.b, COLORS[level.buttons[id].color], { shadow: 0 });
+      if (id !== undefined && !fly.some(f => f.id === id)) drawButton(c, p.x, p.y, L.b, level.buttons[id].color, { shadow: 0.7, spin: id });
     }
 
     // felt and buttons, bottom layer first
     level.plates.forEach((p, i) => {
       const drop = falling.get(i);
       if (p.ids.every(id => st.gone.has(id)) && !drop) return;
-      felt(c, p, i, FELT[(i * 3 + ctx.level) % FELT.length], drop);
+      felt(c, p, i, drop);
       for (const id of p.ids) {
         if (st.gone.has(id)) {
           if (drop) continue;
           const q = board(level.buttons[id]);
-          c.fillStyle = 'rgba(42,30,60,.3)';
-          for (const [u, v] of [[-1, -1], [1, 1]]) { c.beginPath(); c.arc(q.x + u * L.r * 0.18, q.y + v * L.r * 0.18, L.r * 0.13, 0, 7); c.fill(); }
+          c.strokeStyle = 'rgba(60,34,54,.32)'; // where it was sewn on
+          c.lineWidth = Math.max(1.4, L.r * 0.1);
+          c.lineCap = 'round';
+          c.beginPath();
+          for (const [u, v] of [[-1, -1], [1, -1]]) { c.moveTo(q.x + u * L.r * 0.2, q.y + v * L.r * 0.2); c.lineTo(q.x + u * L.r * 0.06, q.y + v * L.r * 0.06); c.moveTo(q.x - u * L.r * 0.2, q.y - v * L.r * 0.2); c.lineTo(q.x - u * L.r * 0.06, q.y - v * L.r * 0.06); }
+          c.stroke();
           continue;
         }
         const b = level.buttons[id];
         const q = board(b);
         const wob = shake.i === id ? Math.sin(shake.t * 50) * shake.t * 16 : 0;
         const glow = nudge === id ? 0.5 + 0.5 * Math.sin(tick * 7) : 0;
-        if (glow) { c.fillStyle = `rgba(255,255,255,${0.9 * glow})`; c.beginPath(); c.arc(q.x, q.y, L.r * 1.45, 0, 7); c.fill(); }
-        drawButton(c, q.x + wob, q.y, L.r, COLORS[b.color], { spin: b.x });
+        if (glow) { c.fillStyle = `rgba(255,214,90,${0.85 * glow})`; c.beginPath(); c.arc(q.x, q.y, L.r * 1.5, 0, 7); c.fill(); }
+        drawButton(c, q.x + wob, q.y, L.r, b.color, { spin: b.x });
+      }
+      for (const id of p.ids) { // one thread through two buttons
+        const mate = level.buttons[id].tied;
+        if (drop || !(id < mate) || st.gone.has(id) || st.gone.has(mate)) continue;
+        const u = board(level.buttons[id]);
+        const v = board(level.buttons[mate]);
+        const dx = (v.x - u.x) / Math.hypot(v.x - u.x, v.y - u.y);
+        const dy = (v.y - u.y) / Math.hypot(v.x - u.x, v.y - u.y);
+        const sag = shake.t > 0 && (shake.i === id || shake.i === mate) ? Math.sin(shake.t * 50) * 6 : 0;
+        c.beginPath();
+        c.moveTo(u.x + dx * L.r * 0.1, u.y + dy * L.r * 0.1);
+        c.quadraticCurveTo((u.x + v.x) / 2 - dy * (7 + sag), (u.y + v.y) / 2 + dx * (7 + sag), v.x - dx * L.r * 0.1, v.y - dy * L.r * 0.1);
+        cord(c, Math.max(4, L.r * 0.3), '#fff3d8');
       }
     });
     for (const f of fly) {
       const t = f.t;
       const x = lerp(f.from.x, f.to.x, t);
       const y = lerp(f.from.y, f.to.y, t) - Math.sin(t * Math.PI) * 34;
-      drawButton(c, x, y, lerp(f.r0, L.b, t) * (1 + Math.sin(t * Math.PI) * 0.35), COLORS[level.buttons[f.id].color], { spin: t * 5 });
+      drawButton(c, x, y, lerp(f.r0, L.b, t) * (1 + Math.sin(t * Math.PI) * 0.35), level.buttons[f.id].color, { spin: t * 5 });
     }
-    return nudge >= 0 || shake.t > 0;
+    const flying = fx.draw(c, dt);
+    return nudge >= 0 || shake.t > 0 || flying;
   }
 
   const send = (id, from, to, r0, delay = 0) => {
@@ -190,7 +269,14 @@ export function start(ctx) {
   let chain = Promise.resolve();
   function take(id) {
     if (closing || st.gone.has(id)) return false;
-    if (!open(level, st.gone, id)) { shake = { i: id, t: 0.25 }; ctx.play('bump'); stage.wake(); return false; }
+    if (!open(level, st.gone, id)) {
+      const mate = level.buttons[id].tied;
+      if (mate !== undefined && !st.gone.has(mate)) ctx.note('One thread holds both. Uncover the other button first.');
+      shake = { i: id, t: 0.25 };
+      ctx.play('bump');
+      stage.wake();
+      return false;
+    }
     const next = replay(level, [...taps, id], trayN());
     if (!next) { stuck(true); return false; }
     nudge = -1;
@@ -199,6 +285,9 @@ export function start(ctx) {
     st = next;
     ctx.play('pop', streak = (streak + 1) % 9);
     ctx.buzz(8);
+    const seat = board(level.buttons[id]);
+    const hue = COLORS[level.buttons[id].color];
+    fx.burst(seat.x, seat.y, { n: 8, kind: 'fuzz', colors: ['#fff6e0', lighter(hue, 0.4)], speed: 130, size: 5, life: 0.6 });
     ctx.keep({ taps, extra });
     ctx.progress(taps.length / level.buttons.length);
     level.plates.forEach((p, i) => {
@@ -227,6 +316,7 @@ export function start(ctx) {
           const t = shown.tins[e.slot];
           ctx.play('match');
           ctx.buzz(14);
+          if (t) { const hue2 = COLORS[t.color]; fx.ring(tinX(e.slot), L.tinY, L.b * 4, lighter(hue2, 0.4), 0.5); fx.burst(tinX(e.slot), L.tinY, { n: 14, colors: [lighter(hue2, 0.5), '#fff3bf', '#ffffff'], speed: 170, size: 8, life: 0.8 }); }
           if (t) await stage.tween({ dur: 0.24, fn: ease.in, on: k => { t.pop = 1 + Math.sin(k * 3.6) * 0.12 - (k > 0.87 ? (k - 0.87) * 7.6 : 0); } });
           shown.tins[e.slot] = null;
         } else if (e.open !== undefined) {
@@ -276,6 +366,7 @@ export function start(ctx) {
   function addSpot() {
     if (extra >= 3) return ctx.toast('That is the biggest tray there is.');
     extra++;
+    L.tray = null;
     ctx.play('pop', 5);
     reset();
   }
@@ -296,6 +387,8 @@ export function start(ctx) {
       if (best >= 0) take(best);
     },
   });
+  const undress = whenDressed(() => { L.back = L.tray = null; L.felt = []; L.tin = {}; stage.wake(); });
+  if (level.buttons.some(b => b.tied !== undefined)) ctx.twist('buttons-thread', 'One thread, two buttons', 'Two buttons joined by a thread stay put until both are uncovered.');
   ctx.progress(taps.length / level.buttons.length);
   if (ctx.level === 1 && !taps.length) ctx.note('Pop buttons off to fill the tins. The tray holds the odd ones.');
   ctx.tools([
@@ -303,5 +396,5 @@ export function start(ctx) {
     { id: 'hint', icon: 'hint', label: 'Hint', run: () => { nudge = hint(level, taps, trayN()) ?? -1; if (nudge < 0) stuck(); stage.wake(); } },
     { id: 'spot', icon: 'plus', label: 'Add spot', run: addSpot },
   ]);
-  return { destroy: () => stage.destroy(), test: { step: () => { const i = hint(level, taps, trayN()); return i === null ? false : take(i); }, left: () => level.buttons.length - taps.length, distance } };
+  return { destroy: () => { undress(); stage.destroy(); }, test: { step: () => { const i = hint(level, taps, trayN()); return i === null ? false : take(i); }, left: () => level.buttons.length - taps.length, aim: () => { const i = hint(level, taps, trayN()); return i === null ? null : [[board(level.buttons[i])]]; } } };
 }

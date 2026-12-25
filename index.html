@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Unwind: the games from the ads, without the ads</title>
-<meta name="description" content="Yarn pulling, cube tapping, room tidying, color by number and more. Free, no ads, no lives, no timers, nothing to buy.">
+<meta name="description" content="Yarn pulling, cube tapping, room tidying, rug washing, color by number and more. Free, no ads, no lives, no timers, nothing to buy.">
 <meta name="theme-color" content="#324674">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -21,6 +21,20 @@
 </head>
 <body>
 <div id="app"><noscript><p style="padding:24px">These games need JavaScript turned on.</p></noscript></div>
+<nav id="nav" hidden aria-label="Main"></nav>
+<script>
+// If files of an older version got mixed in and the page cannot start, fetch
+// everything again and reload, once.
+addEventListener('error', async e => {
+  if (window.__started || !window.caches || (e.target !== window && e.target.tagName !== 'SCRIPT') || sessionStorage.getItem('afresh')) return;
+  sessionStorage.setItem('afresh', 1);
+  const list = await (await fetch('sw.js?' + Date.now(), { cache: 'reload' })).text(); // no connection: stops here
+  for (const k of await caches.keys()) if (k.startsWith('unwind-')) await caches.delete(k);
+  await Promise.all(['./'].concat(list.match(/[\w/.-]+\.(js|css|html)(?=',)/g)).map(f => fetch(f, { cache: 'reload' })));
+  for (const r of await navigator.serviceWorker.getRegistrations()) if (r.scope === new URL('./', location.href).href) await r.unregister();
+  location.reload();
+}, true);
+</script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

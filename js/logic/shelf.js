@@ -11,6 +11,10 @@ export const copy = shelves => shelves.map(s => s.map(row => row.slice()));
 export const done = shelves => shelves.every(s => s.every(bare));
 export const countLeft = shelves => shelves.reduce((t, s) => t + s.reduce((u, row) => u + row.filter(v => v !== null).length, 0), 0);
 
+// Some cubbies sit behind a locked glass door until so many threes are packed.
+// How many are still to go for cubby j (0: open).
+export const locked = (level, shelves, j) => { const n = level?.locks?.[j]; return n ? Math.max(0, n - Math.floor((level.total - countLeft(shelves)) / 3)) : 0; };
+
 // Clears triples and brings rows forward. Changes `shelves`; says what happened.
 export function settle(shelves, j) {
   const out = [];
@@ -30,21 +34,23 @@ export function move(shelves, from, a, to, b) {
   return from === to ? settle(shelves, to) : [...settle(shelves, to), ...settle(shelves, from)];
 }
 
-const slots = shelves => {
+const slots = (shelves, shut) => {
   const free = [];
-  shelves.forEach((s, j) => s[0].forEach((v, b) => { if (v === null) free.push([j, b]); }));
+  shelves.forEach((s, j) => !shut[j] && s[0].forEach((v, b) => { if (v === null) free.push([j, b]); }));
   return free;
 };
 
 // One sensible bundle of moves: finish a triple if possible, else dig.
-function bundle(shelves, r) {
-  const free = slots(shelves);
+function bundle(shelves, r, level) {
+  const shut = shelves.map((_, j) => (level?.locks ? locked(level, shelves, j) : 0));
+  const free = slots(shelves, shut);
   const where = new Map();
-  shelves.forEach((s, j) => s[0].forEach((v, a) => { if (v !== null) where.set(v, [...(where.get(v) || []), [j, a]]); }));
+  shelves.forEach((s, j) => !shut[j] && s[0].forEach((v, a) => { if (v !== null) where.set(v, [...(where.get(v) || []), [j, a]]); }));
   let best = null;
   for (const [v, spots] of where) {
     if (spots.length < 3) continue;
     shelves.forEach((s, j) => {
+      if (shut[j]) return;
       const has = s[0].filter(q => q === v).length;
       const others = s[0].map((q, a) => [q, a]).filter(([q]) => q !== null && q !== v);
       const room = free.filter(([k]) => k !== j).length;
@@ -65,7 +71,7 @@ function bundle(shelves, r) {
   }
   const digs = [];
   shelves.forEach((s, j) => {
-    if (s.length < 2) return;
+    if (s.length < 2 || shut[j]) return;
     const items = s[0].map((q, a) => [q, a]).filter(([q]) => q !== null);
     const spare = free.filter(([k]) => k !== j);
     if (items.length && items.length <= spare.length) digs.push({ j, items, spare, cost: items.length + r() * 1.5 });
@@ -77,7 +83,7 @@ function bundle(shelves, r) {
   return d.items.map(([, a], i) => [d.j, a, ...to[i]]);
 }
 
-export function solve(start, { tries = 80, seed = 1, budget = Infinity } = {}) {
+export function solve(start, { tries = 80, seed = 1, budget = Infinity, level = null } = {}) {
   const r = makeRng(seed);
   const until = Date.now() + budget;
   let best = null;
@@ -85,7 +91,7 @@ export function solve(start, { tries = 80, seed = 1, budget = Infinity } = {}) {
     const s = copy(start);
     const path = [];
     for (let k = 0; k < 200 && !done(s); k++) {
-      const b = bundle(s, r);
+      const b = bundle(s, r, level);
       if (!b) break;
       let ok = true;
       for (const m of b) {
@@ -127,6 +133,12 @@ export function makeLevel(n) {
     }
     if (shelves.some(s => bare(s[0]) && s.length > 1)) shelves.forEach(s => { if (bare(s[0]) && s.length > 1) s.shift(); });
     if (shelves.some(s => s.some(alike))) continue;
-    if (solve(shelves, { tries: 40, seed: k + 1 })) return { shelves };
+    const level = { shelves, total: triples * 3, locks: null };
+    if (n >= 8 && n % 3 === 2) { // locked doors, on cubbies with nothing free in front
+      const doors = r.shuffle(shelves.map((_, j) => j).filter(j => !shelves[j][0].includes(null))).slice(0, n < 17 ? 1 : 2);
+      if (!doors.length) continue;
+      level.locks = Object.fromEntries(doors.map((j, i) => [j, 2 + i * 2 + r.int(0, 1)]));
+    }
+    if (solve(shelves, { tries: 40, seed: k + 1, level })) return level;
   }
 }

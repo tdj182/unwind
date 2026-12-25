@@ -17,6 +17,23 @@ export const icons = {
   gear: svg('<circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   snip: svg('<circle cx="6.5" cy="6.5" r="2.7"/><circle cx="6.5" cy="17.5" r="2.7"/><path d="M8.8 8L20 18M8.8 16L20 6"/>'),
+  lock: svg('<rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 018 0v3"/>'),
+  sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2.500M12 19v2.500M2.5 12h2.500M19 12h2.500M5.3 5.300l1.8 1.800M16.9 16.900l1.8 1.800M18.7 5.300l-1.8 1.800M7.1 16.900l-1.8 1.8"/>'),
+  moon: svg('<path d="M20 14.500A8.5 8.5 0 019.5 4 8.5 8.5 0 1020 14.500z"/>'),
+  radio: svg('<rect x="3.5" y="9" width="17" height="11" rx="3"/><path d="M8 9l9-5"/><circle cx="8.7" cy="14.5" r="2.2"/><path d="M14 13h3.500M14 16h3.5"/>'),
+  games: svg('<rect x="4" y="4" width="7" height="7" rx="2"/><path d="M17 4l3.5 6h-7z"/><circle cx="7.5" cy="17" r="3.5"/><path d="M14 14l6 6M20 14l-6 6"/>'),
+  day: svg('<rect x="4" y="5.5" width="16" height="15" rx="3"/><path d="M4 10.500h16M8.5 3.500v4M15.5 3.500v4M9 15.500l2 2 4-4"/>'),
+  house: svg('<path d="M4 11.500L12 4.500l8 7"/><path d="M6 10.500V20h12v-9.5"/><path d="M10.5 20v-5h3v5"/>'),
+  badge: svg('<circle cx="12" cy="9.5" r="5.5"/><path d="M8.5 14l-1.5 7 5-2.5 5 2.5-1.5-7"/>'),
+  paw: svg('<ellipse cx="12" cy="15.5" rx="4.2" ry="3.5"/><circle cx="6" cy="11" r="1.5"/><circle cx="9.5" cy="7" r="1.5"/><circle cx="14.5" cy="7" r="1.5"/><circle cx="18" cy="11" r="1.5"/>'),
+  next: svg('<path d="M9 5l7 7-7 7"/>'),
+  hose: svg('<path d="M4 8h7l3 3v3h-4l-1.5-2H4z"/><path d="M17 11.500h.01M20 9.500h.01M20 13.500h.01M18.5 16.500h.01" stroke-width="3"/>'),
+  soap: svg('<path d="M8 10h8v9a2 2 0 01-2 2h-4a2 2 0 01-2-2z"/><path d="M12 10V6h4M9 6h5"/>'),
+  brush: svg('<rect x="4" y="8" width="16" height="5" rx="2.5"/><path d="M6.5 13v5M10 13v5M14 13v5M17.5 13v5"/>'),
+  drops: svg('<path d="M12 4c3 4 4.5 6.2 4.5 8.500a4.5 4.5 0 01-9 0C7.5 10.2 9 8 12 4z"/>'),
+  blade: svg('<path d="M5 6h14v4H5zM12 10v11"/>'),
+  wand: svg('<path d="M5 19L15 9M17 3v4M15 5h4M19.5 11v3M18 12.500h3"/>'),
+  aside: svg('<path d="M12 4v11M7.5 10.500L12 15l4.5-4.500M5 20h14"/>'),
   sponge: svg('<rect x="4" y="9" width="16" height="9" rx="3"/><path d="M8 5.5h.01M13 4.5h.01M17 6h.01M9 13h.01M14 14h.01" stroke-width="3"/>'),
 };
 
@@ -39,11 +56,11 @@ export function closeSheet() {
 }
 
 // body: a node or nothing; buttons: [{label, run, main}]
-export function sheet({ title, text, body, buttons = [], shut = true, onshut, kind = '' }) {
+export function sheet({ title, text, body, top, buttons = [], shut = true, onshut, kind = '' }) {
   closeSheet();
   const before = document.activeElement;
   const box = el('div', { class: 'sheet ' + kind, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' });
-  const veil = el('div', { class: 'veil' }, box);
+  const veil = el('div', { class: 'veil' }, el('div', { class: 'wrap' }, box));
   const me = {
     shut() {
       if (openSheet !== me) return;
@@ -58,8 +75,9 @@ export function sheet({ title, text, body, buttons = [], shut = true, onshut, ki
   const key = e => { if (e.key === 'Escape' && shut) me.shut(); };
   if (shut) {
     box.append(el('button', { class: 'x', 'aria-label': 'Close', html: icons.close, onclick: () => me.shut() }));
-    veil.addEventListener('click', e => { if (e.target === veil) me.shut(); });
+    veil.addEventListener('click', e => { if (e.target === veil || e.target.classList.contains('wrap')) me.shut(); });
   }
+  if (top) box.before(el('div', { class: 'above' }, top));
   box.append(el('h2', {}, title));
   if (text) box.append(el('p', {}, text));
   if (body) box.append(body);
@@ -75,6 +93,16 @@ export function sheet({ title, text, body, buttons = [], shut = true, onshut, ki
 }
 
 let toastTimer = 0;
+// A badge slides in from the top, one after the other.
+export function banner(node, wait = 0) {
+  const b = el('div', { class: 'banner', role: 'status' }, node);
+  setTimeout(() => {
+    document.body.append(b);
+    setTimeout(() => b.classList.add('off'), 3200);
+    setTimeout(() => b.remove(), 3700);
+  }, wait);
+}
+
 export function toast(text) {
   let t = document.querySelector('.toast');
   if (!t) {
