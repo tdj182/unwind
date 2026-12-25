@@ -2,7 +2,7 @@
 import { ART, blockSvg, luckySvg, yarnSvg } from '../art.js';
 import { GAMES } from '../games.js';
 import { el, icons } from '../core/ui.js';
-import { load, progress } from '../core/store.js';
+import { load, progress, isTricky, trackOf } from '../core/store.js';
 import { play } from '../core/sound.js';
 import { yarnNow, made } from '../core/wallet.js';
 import { cat } from '../core/cat.js';
@@ -24,11 +24,12 @@ function seam(done) {
 }
 
 export function patch(g, go) {
-  const p = progress(g.id);
+  const hard = isTricky(g);
+  const p = progress(trackOf(g, hard));
   return el('button', { class: `patch fab-${g.fabric}${g.wide ? ' wide' : ''}`, 'data-game': g.id, style: `--c:${g.color};--d:${g.dark}`, onclick: () => { play('tap'); go(g.id); } },
     el('span', { class: 'pic', html: ART[g.id]() }),
-    el('span', { class: 'label' }, el('b', {}, g.name), el('small', {}, p.done ? (g.levelName ? `${p.done} finished` : `Level ${p.level}`) : g.tag)),
-    g.isNew && !p.done ? el('span', { class: 'new' }, 'New') : null,
+    el('span', { class: 'label' }, el('b', {}, g.name), el('small', {}, hard ? `Tricky, level ${p.level}` : p.done ? (g.levelName ? `${p.done} finished` : `Level ${p.level}`) : g.tag)),
+    g.isNew && !p.done && !hard ? el('span', { class: 'new' }, 'New') : null,
     seam(p.done));
 }
 

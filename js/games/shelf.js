@@ -26,7 +26,7 @@ function dimmed(id, im, tone) {
 }
 
 export function start(ctx) {
-  const level = makeLevel(ctx.level);
+  const level = makeLevel(ctx.level, ctx.tricky);
   let shelves = ctx.saved?.shelves || copy(level.shelves);
   const total = level.total;
   const fx = new Fx();

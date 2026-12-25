@@ -1,7 +1,7 @@
 // Patch Match: patches in a pile, some lying on others. Take a free one, it goes
 // on the ribbon; three alike are gone. Positions are in half patches: a patch
 // covers x to x + 2 and y to y + 2.
-import { makeRng, fitting } from '../core/rng.js';
+import { makeRng, fitting, tough } from '../core/rng.js';
 
 export const SLOTS = 7;
 export const FACES = ['strawberry', 'cactus', 'teapot', 'cupcake', 'sunflower', 'mushroom', 'duck', 'cherries', 'teddy-bear', 'avocado', 'doughnut', 'butterfly', 'honey-pot', 'peach', 'tulip', 'watermelon', 'balloon', 'lemon', 'pretzel', 'bell'];
@@ -140,21 +140,33 @@ export function shuffled(tiles, above, state, r, cap = SLOTS) {
   return last;
 }
 
-export function makeLevel(n) {
-  const kinds = Math.min(3 + Math.round(n * 0.75), 15);
-  return fitting(n, k => {
-    const r = makeRng(`patches:${n}:${k}`);
-    const tiles = pile(r, n);
+// Tricky: the ribbon holds six, and the piles start bigger with more kinds.
+export const TIGHT = 6;
+export function makeLevel(n, tricky = false) {
+  const size = tricky ? n + 5 : n;
+  const slots = tricky ? TIGHT : SLOTS;
+  const kinds = tricky ? Math.min(7 + Math.round(n * 0.6), 16) : Math.min(3 + Math.round(n * 0.75), 15);
+  const name = tricky ? 'patches tricky' : 'patches';
+  const make = k => {
+    const r = makeRng(`${name}:${n}:${k}`);
+    const tiles = pile(r, size);
     const above = aboveOf(tiles);
-    dress(tiles, above, r, r.sample(FACES, kinds), Math.min(4 + Math.floor(n / 6), 6));
+    dress(tiles, above, r, r.sample(FACES, kinds), tricky ? 4 : Math.min(4 + Math.floor(n / 6), 6));
     // from level 8 some are folded over: no telling until they are free
-    if (n >= 8) for (const [i, t] of tiles.entries()) if (above[i].length && r.chance(Math.min(0.12 + n * 0.008, 0.35))) t.folded = 1;
-    return { tiles, above };
-  }, ({ tiles, above }, k) => {
+    if (size >= 8) for (const [i, t] of tiles.entries()) if (above[i].length && r.chance(tricky ? 0.15 : Math.min(0.12 + n * 0.008, 0.35))) t.folded = 1;
+    return { tiles, above, slots };
+  };
+  const winRate = slip => ({ tiles, above }, k) => {
     const r = makeRng(`try:${n}:${k}`);
     const s = { gone: tiles.map(() => 0), tray: [], under: underOf(above) };
     let won = 0;
-    for (let t = 0; t < 20; t++) if (!playOut(tiles, above, s, r, { slip: 0.22 }).left) won++;
+    for (let t = 0; t < 20; t++) if (!playOut(tiles, above, s, r, { slip, cap: slots }).left) won++;
     return won / 20;
-  }, 6);
+  };
+  if (!tricky) return fitting(n, make, winRate(0.22), 6);
+  // harder to win by luck, so make sure of it with a solver
+  const sure = lv => solve(lv.tiles, lv.above, { gone: lv.tiles.map(() => 0), tray: [] }, { cap: slots, budget: Infinity });
+  let at = 0;
+  const good = () => { for (;;) { const lv = make(at++); if (sure(lv)) return lv; } };
+  return fitting(n, good, winRate(0.03), 10, tough(n));
 }

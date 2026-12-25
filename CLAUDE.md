@@ -21,7 +21,8 @@ timers or purchases. Live at https://tdj182.github.io/unwind/ (GitHub Pages,
 
 ## Layout
 
-- `js/games.js`: the game list (names, colors, scenes, how-to texts, `v` to
+- `js/games.js`: the game list (names, colors, scenes, how-to texts,
+  `tricky` for games with a second, harder set of levels, `v` to
   raise when a level's content changes so that saved half-played ones restart).
   `js/main.js`: which screen shows. `js/art.js`: patch, badge and quilt block
   pictures.
@@ -31,7 +32,9 @@ timers or purchases. Live at https://tdj182.github.io/unwind/ (GitHub Pages,
   saving, the "won" and "stuck" sheets). A game exports `start(ctx)` and returns
   `{ destroy, test }`. `ctx.twist(id, title, text)` explains a new rule the
   first time it appears; `ctx.eve` is true in the evening look; `ctx.count`
-  feeds badges.
+  feeds badges. `ctx.tricky` asks for the harder set: `makeLevel(n, true)`.
+  Its progress and saves use `trackOf(meta)` as their key; dailies never use it.
+  A win without boosters leaves a star on the level (`prog.stars`).
 - `js/core/skin.js` (cloth, wood, thread, buttons, yarn: paint with these so
   that games match), `fx.js` (bits and rings), `stage.js` (canvas that redraws
   only while something moves, gestures, tweens), `theme.js` (day and evening
@@ -39,7 +42,7 @@ timers or purchases. Live at https://tdj182.github.io/unwind/ (GitHub Pages,
   (yarn, counts, badges), `store.js` (localStorage, backup files), `cat.js`.
 - `js/logic/`: level generators and rules, no drawing, run in Node.
   `rng.js` has `fitting()`: tries versions of a level and keeps the one nearest
-  the wanted difficulty. `pictures.js`: 29 drawings read coarsely (Unravel) or
+  the wanted difficulty (`mercy`, or `tough` for Tricky). `pictures.js`: 29 drawings read coarsely (Unravel) or
   finely (Color by Number), plus endless mandalas. `rooms.js`: Tidy Up's nine
   rooms as SVG. `daily.js`: three puzzles a day from the date, the same for
   everyone. `place.js`: what the cottage can hold. `badges.js`.

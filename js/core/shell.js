@@ -1,6 +1,6 @@
 // The frame round every game: top bar, free boosters, levels, saving, winning.
 import { makeRng } from './rng.js';
-import { load, save, drop, progress, saveProgress } from './store.js';
+import { load, save, drop, progress, saveProgress, isTricky, setTricky, trackOf } from './store.js';
 import { play, buzz, loop, hushLoops } from './sound.js';
 import { icons, el, sheet, closeSheet, toast, banner, confetti } from './ui.js';
 import { scheme } from './theme.js';
@@ -37,7 +37,9 @@ export function showBadges(wait = 900) {
 // daily: { key, label, level, done(), next() } plays one set puzzle outside the
 // numbered levels
 export function openGame(root, meta, { goHome, goPlace, daily = null }) {
-  const prog = progress(meta.id);
+  let tricky = !daily && isTricky(meta); // the daily puzzles are the same for everyone
+  let prog = progress(trackOf(meta, tricky));
+  let helped = false; // a hint, undo or extra was used on this level
   let running = null;
   let token = 0;
   let mod = null;
@@ -59,7 +61,7 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
     note, stageEl, toolsEl);
   root.replaceChildren(screen);
 
-  const stateKey = n => (daily ? 'state:day:' + meta.id : 'state:' + meta.id + (meta.perLevel ? ':' + n : ''));
+  const stateKey = n => (daily ? 'state:day:' + meta.id : 'state:' + trackOf(meta, tricky) + (meta.perLevel ? ':' + n : ''));
   const stamp = n => (daily ? daily.key + '/' + n : n);
 
   function stop() {
@@ -79,10 +81,10 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
     if (!daily) {
       prog.level = level;
       prog.best = Math.max(prog.best, level);
-      saveProgress(meta.id, prog);
+      saveProgress(trackOf(meta, tricky), prog);
       save('last', meta.id);
     }
-    pill.textContent = daily ? daily.label : meta.levelName ? meta.levelName(level) : 'Level ' + level;
+    pill.textContent = daily ? daily.label : meta.levelName ? meta.levelName(level) : (tricky ? 'Tricky ' : 'Level ') + level;
     note.textContent = '';
     bar.style.width = '0%';
     if (fresh) drop(stateKey(level));
@@ -101,16 +103,31 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
     const kept = load(stateKey(level));
     const live = () => mine === token;
     const fits = kept && kept.level === stamp(level) && (kept.v || 1) === (meta.v || 1);
+    helped = !!(fits && kept.helped);
+    let state = fits ? kept.state : null;
+    const write = () => save(stateKey(level), { level: stamp(level), v: meta.v || 1, state, helped });
+    // runs a booster; one that only says it cannot do anything is not held against you
+    let refused = false;
+    const help = run => {
+      if (!live() || over) return run?.();
+      const had = helped;
+      refused = false;
+      helped = true;
+      run?.();
+      if (refused) helped = had;
+      if (live() && !over) write();
+    };
     const ctx = {
-      stageEl, level, live, eve: look.eve, ink: look.ink, daily: !!daily,
+      stageEl, level, live, eve: look.eve, ink: look.ink, daily: !!daily, tricky,
       rng: makeRng(meta.id + ':' + level),
       saved: fits ? kept.state : null,
-      keep: state => { if (live() && !over) save(stateKey(level), { level: stamp(level), v: meta.v || 1, state }); },
+      keep: s => { if (live() && !over) { state = s; write(); } },
       note: text => { note.textContent = text; },
       progress: f => { bar.style.width = Math.round(Math.max(0, Math.min(1, f)) * 100) + '%'; },
-      toast, play, buzz, loop, count: bump,
+      toast: text => { refused = true; toast(text); },
+      play, buzz, loop, count: bump,
       tools(list) {
-        toolsEl.replaceChildren(...list.map(t => el('button', { class: 'tool' + (t.on ? ' on' : '') + (t.kind ? ' ' + t.kind : ''), 'data-tool': t.id, onclick: e => { play('tap'); if (!t.plain) countAd(); t.run(e.currentTarget); } },
+        toolsEl.replaceChildren(...list.map(t => el('button', { class: 'tool' + (t.on ? ' on' : '') + (t.kind ? ' ' + t.kind : ''), 'data-tool': t.id, onclick: e => { play('tap'); if (t.plain) { t.run(e.currentTarget); return; } countAd(); const b = e.currentTarget; if (meta.tricky) help(() => t.run(b)); else t.run(b); } },
           el('span', { class: 'disc', html: icons[t.icon] }), el('span', {}, t.label))));
         return toolsEl;
       },
@@ -125,7 +142,7 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
       stuck: ({ text, buttons, title: t }) => {
         if (!live() || over) return;
         play('bump');
-        sheet({ title: t || 'All tangled up', text, top: el('span', { class: 'cat', html: peek({ mood: 'look' }) }), buttons: [...buttons, { label: 'Start this one over', run: () => begin(level, { fresh: true }) }] });
+        sheet({ title: t || 'All tangled up', text, top: el('span', { class: 'cat', html: peek({ mood: 'look' }) }), buttons: [...(meta.tricky ? buttons.map(b => ({ ...b, run: () => help(b.run) })) : buttons), { label: 'Start this one over', run: () => begin(level, { fresh: true }) }] });
       },
       restart: () => begin(level, { fresh: true }),
       go: n => begin(n),
@@ -133,6 +150,7 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
       menu,
     };
     running = mod.start(ctx) || {};
+    if (tricky && level === 1 && !state) note.textContent = meta.tricky;
     window.__game = running; // for the browser tests
     window.__game.level = level;
   }
@@ -140,6 +158,7 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
   function won(level, { title: t, text, wait = 500, body, again } = {}) {
     if (!meta.perLevel || daily) drop(stateKey(level));
     countAd();
+    const clean = !!meta.tricky && !daily && !helped;
     const h = new Date().getHours();
     bump('wins');
     bump('win-' + meta.id);
@@ -153,7 +172,8 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
       prog.done++;
       prog.best = Math.max(prog.best, level + 1);
       prog.level = level + 1;
-      saveProgress(meta.id, prog);
+      if (clean && !(prog.stars ||= []).includes(level)) prog.stars.push(level);
+      saveProgress(trackOf(meta, tricky), prog);
     }
     if (count('wins') % 5 === 0) { gift = true; got += 5; }
     const had = yarnNow();
@@ -172,7 +192,7 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
         top: el('span', { class: 'cat', html: peek({ mood: 'happy' }) }),
         title: t || CHEERS[Math.floor(Math.random() * CHEERS.length)],
         text: text || NO_AD[Math.floor(Math.random() * NO_AD.length)],
-        body: el('div', {}, body, purse(had, got, gift)),
+        body: el('div', {}, clean ? el('p', { class: 'clean' }, el('span', { html: icons.star }), 'Clean finish: no hints, undos or extras') : null, body, purse(had, got, gift)),
         buttons: [
           can ? { label: 'Make the ' + can.slot.name.toLowerCase(), run: () => goPlace(can) }
             : daily ? { label: 'Back to today', run: goHome }
@@ -216,16 +236,34 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
     return box;
   }
 
+  // Cozy or Tricky, both open from the start; each keeps its own place
+  function modes() {
+    if (!meta.tricky || daily) return null;
+    const pick = on => {
+      if (on === tricky) return;
+      play('tap');
+      setTricky(meta, on);
+      stop();
+      tricky = on;
+      prog = progress(trackOf(meta, tricky));
+      begin(prog.level);
+    };
+    return el('div', {},
+      el('div', { class: 'seg', role: 'group', 'aria-label': 'Difficulty' }, ...[[false, 'Cozy'], [true, 'Tricky']].map(([on, name]) => el('button', { 'aria-pressed': String(tricky === on), onclick: () => pick(on) }, name))),
+      el('p', { class: 'modenote' }, 'Tricky: ' + meta.tricky[0].toLowerCase() + meta.tricky.slice(1)));
+  }
+
   function pickLevel() {
     if (mod?.gallery) return mod.gallery({ level: prog.level, best: prog.best, go: n => begin(n), sheet });
     const top = prog.best;
     const from = Math.max(1, top - 59);
     const grid = el('div', { class: 'levels' }, ...Array.from({ length: top - from + 1 }, (_, i) => {
       const n = from + i;
-      return el('button', { class: n === prog.level ? 'here' : '', onclick: () => begin(n) }, String(n));
+      const star = prog.stars?.includes(n);
+      return el('button', { class: n === prog.level ? 'here' : '', 'aria-label': star ? `${n}, clean finish` : null, onclick: () => begin(n) }, String(n), star ? el('span', { class: 'star', html: icons.star }) : null);
     }));
     sheet({
-      title: meta.name, text: 'Play any level again, or jump ahead. Skipping is free.', body: grid,
+      title: meta.name, text: 'Play any level again, or jump ahead. Skipping is free.' + (meta.tricky ? ' A star marks a level won without hints, undos or extras.' : ''), body: el('div', {}, modes(), grid),
       buttons: [{ label: 'Skip to level ' + (top + 1), run: () => { countAd(); begin(top + 1); } }],
     });
     grid.querySelector('.here')?.scrollIntoView({ block: 'center' });
@@ -233,7 +271,7 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
 
   function menu() {
     sheet({
-      title: meta.name, text: meta.how, body: switches(),
+      title: meta.name, text: meta.how, body: el('div', {}, modes(), switches()),
       buttons: [
         { label: 'Start over', run: () => begin(daily ? daily.level : prog.level, { fresh: true }) },
         daily ? null : { label: meta.gallery ? 'Pick a picture' : 'Pick a level', run: () => pickLevel() },

@@ -299,3 +299,38 @@ test('pictures: every sheet is fully covered', () => {
     assert.ok(ids.every(v => v > 0), `picture ${n} has bare spots`);
   }
 });
+
+test('tricky: every level can be won with its tighter rules', () => {
+  for (const n of LEVELS) {
+    const p = pour.makeLevel(n, true);
+    assert.equal(p.tubes.filter(t => !t.length).length, 1, `pour ${n} empties`);
+    let ts = p.tubes;
+    for (const [i, j] of pour.solve(ts)) { assert.ok(pour.canPour(ts[i], ts[j])); ts = pour.pour(ts, i, j).tubes; }
+    assert.ok(pour.solved(ts), `pour ${n}`);
+
+    const s = shelf.makeLevel(n, true);
+    const shelves = shelf.copy(s.shelves);
+    assert.equal(shelves.reduce((t, c) => t + c[0].filter(v => v === null).length, 0), 3, `shelf ${n} free spots`);
+    for (const m of shelf.solve(s.shelves, { tries: 200, seed: 7, level: s })) { assert.equal(shelf.locked(s, shelves, m[0]) + shelf.locked(s, shelves, m[2]), 0, `shelf ${n} lock`); assert.ok(shelf.move(shelves, ...m)); }
+    assert.ok(shelf.done(shelves), `shelf ${n}`);
+
+    const q = patches.makeLevel(n, true);
+    const gone = q.tiles.map(() => 0);
+    const have = {};
+    let held = 0;
+    for (const i of patches.solve(q.tiles, q.above, { gone: gone.slice(), tray: [] }, { cap: q.slots, budget: Infinity })) {
+      assert.ok(held < patches.TIGHT, `patches ${n} ribbon full`);
+      assert.ok(q.above[i].every(j => gone[j]), `patches ${n} covered`);
+      gone[i] = 1;
+      const k = q.tiles[i].k;
+      have[k] = (have[k] || 0) + 1;
+      held++;
+      if (have[k] === 3) { have[k] = 0; held -= 3; }
+    }
+    assert.ok(gone.every(Boolean), `patches ${n}`);
+  }
+});
+
+test('tricky: the same level number always makes the same puzzle', () => {
+  for (const m of [pour, shelf, patches]) for (const n of [1, 9, 30]) { assert.deepEqual(m.makeLevel(n, true), m.makeLevel(n, true)); assert.notDeepEqual(m.makeLevel(n, true), m.makeLevel(n)); }
+});

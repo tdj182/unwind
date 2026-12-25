@@ -1,5 +1,5 @@
 // Pour: four layers to a bottle, pour onto the same color or into an empty.
-import { makeRng } from '../core/rng.js';
+import { makeRng, fitting, tough } from '../core/rng.js';
 
 export const DEPTH = 4;
 
@@ -59,18 +59,53 @@ export function solve(start, limit = 30000) {
   return go(start) ? path : null;
 }
 
-export function makeLevel(n) {
-  const colors = n <= 1 ? 3 : Math.min(3 + Math.ceil((n - 1) / 2), 12);
-  for (let k = 0; ; k++) {
-    const r = makeRng('pour:' + n + ':' + k);
+// Share of games won by someone who takes a good looking pour every time and
+// never undoes one.
+export function winRate(start, r, games = 24) {
+  let won = 0;
+  for (let g = 0; g < games; g++) {
+    let ts = start;
+    for (let s = 0; s < 150 && !solved(ts); s++) {
+      let best = null;
+      ts.forEach((a, i) => {
+        if (!a.length || finished(a)) return;
+        const k = run(a);
+        ts.forEach((b, j) => {
+          if (!canPour(a, b) || (!b.length && k === a.length)) return;
+          const fits = DEPTH - b.length >= k;
+          const v = (b.length ? 6 : 0) + (fits ? 5 : 0) + (k === a.length ? 6 : 0) + run(b) + r() * 7;
+          if (!best || v > best.v) best = { v, i, j };
+        });
+      });
+      if (!best) break;
+      ts = pour(ts, best.i, best.j).tubes;
+    }
+    if (solved(ts)) won++;
+  }
+  return won / games;
+}
+
+// Tricky: one empty bottle instead of two. Past eight colors hardly any such set
+// can be sorted, so it stops there. Nothing is hidden: it is for planning ahead,
+// not for guessing.
+export function makeLevel(n, tricky = false) {
+  if (!tricky) return build(n, false, 0);
+  let at = 0;
+  return fitting(n, () => { const lv = build(n, true, at); at = lv.at + 1; delete lv.at; return lv; }, (lv, k) => winRate(lv.tubes, makeRng(`pour try:${n}:${k}`)), 6, tough(n) - 0.15);
+}
+function build(n, tricky, from) {
+  const colors = tricky ? Math.min(4 + Math.floor((n - 1) / 2), 8) : n <= 1 ? 3 : Math.min(3 + Math.ceil((n - 1) / 2), 12);
+  for (let k = from; ; k++) {
+    const r = makeRng((tricky ? 'pour tricky:' : 'pour:') + n + ':' + k);
     const all = [];
     for (let c = 0; c < colors; c++) for (let q = 0; q < DEPTH; q++) all.push(c);
     const mixed = r.shuffle(all);
     const tubes = [];
     for (let c = 0; c < colors; c++) tubes.push(mixed.slice(c * DEPTH, c * DEPTH + DEPTH));
     if (tubes.some(finished)) continue;
-    tubes.push([], []);
+    tubes.push([]);
+    if (!tricky) tubes.push([]);
     // from level 8 every third set hides what lies under the top of each bottle
-    if (solve(tubes, 8000)) return { tubes, colors, tints: r.shuffle(Array.from({ length: 12 }, (_, i) => i)).slice(0, colors), hidden: n >= 8 && n % 3 === 2 };
+    if (solve(tubes, 8000)) return { ...(tricky ? { at: k } : {}), tubes, colors, tints: r.shuffle(Array.from({ length: 12 }, (_, i) => i)).slice(0, colors), hidden: !tricky && n >= 8 && n % 3 === 2 };
   }
 }

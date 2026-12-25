@@ -1,4 +1,5 @@
 // Every game: its name, colors, the surface it is played on, how it works.
+// tricky: what is different in its second, harder set of levels, if it has one.
 // v: raise it when a level's content changes, so a half played one starts over.
 import { coloringName } from './logic/pictures.js';
 
@@ -37,6 +38,7 @@ export const GAMES = [
     id: 'patches', name: 'Patch Match', tag: 'Three alike, off the pile', fabric: 'plaid', isNew: true,
     color: '#f0937f', dark: '#c05a45', back: '#f9ddd3', scene: 'desk',
     how: 'Tap a patch that nothing is lying on. It goes on the ribbon, and three alike are sewn together and gone. The ribbon holds seven.',
+    tricky: 'The ribbon holds six, not seven.',
     load: () => import('./games/patches.js'),
   },
   {
@@ -55,6 +57,7 @@ export const GAMES = [
     id: 'pour', name: 'Pour', tag: 'Sort the colors into bottles', fabric: 'dots', v: 2,
     color: '#fb9d80', dark: '#d2623f', back: '#fbdccf', scene: 'wall',
     how: 'Tap a bottle, then tap where to pour it. Colors only go on top of the same color, or into an empty bottle. Sort them all to finish. In some sets only the top shows, and the rest clears up as you pour.',
+    tricky: 'One empty bottle, not two.',
     load: () => import('./games/pour.js'),
   },
   {
@@ -67,6 +70,7 @@ export const GAMES = [
     id: 'shelf', name: 'Shelf Sort', tag: 'Match three on a shelf', fabric: 'stripe', v: 2,
     color: '#e3a3dd', dark: '#ad5da6', back: '#f3daf0', scene: 'wall',
     how: 'Drag things between cubbies. Three alike in one cubby get packed away, and an empty cubby brings its next row forward. A padlock opens after a few matches.',
+    tricky: 'Only three free spots, and more kinds.',
     load: () => import('./games/shelf.js'),
   },
   {

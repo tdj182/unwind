@@ -39,6 +39,11 @@ export function progress(game) {
 }
 export const saveProgress = (game, p) => save('progress:' + game, p);
 
+// Tricky is a second set of levels for some games, with progress of its own.
+export const isTricky = meta => !!meta.tricky && load('mode:' + meta.id) === 'tricky';
+export const setTricky = (meta, on) => save('mode:' + meta.id, on ? 'tricky' : 'cozy');
+export const trackOf = (meta, tricky = isTricky(meta)) => meta.id + (tricky ? ':tricky' : '');
+
 // Everything, as one piece of text, to move to another phone or keep safe.
 export function pack() {
   const all = {};

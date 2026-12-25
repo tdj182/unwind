@@ -1,5 +1,5 @@
 // Patch Match: take patches off the pile, three alike are sewn together and gone.
-import { makeLevel, solve, shuffled, underOf, SLOTS } from '../logic/patches.js';
+import { makeLevel, solve, shuffled, underOf } from '../logic/patches.js';
 import { makeRng } from '../core/rng.js';
 import { Stage, roundRect, itemImage, lerp, clamp } from '../core/stage.js';
 import { sprite, grain, seamBox, puff, still, shaded, lighter, darker, whenDressed } from '../core/skin.js';
@@ -51,13 +51,13 @@ function paintPatch(c, s, k) {
 }
 
 export function start(ctx) {
-  const level = makeLevel(ctx.level);
+  const level = makeLevel(ctx.level, ctx.tricky);
   let { tiles } = level;
   const { above } = level;
   const under = underOf(above);
   let state = ctx.saved?.state || { gone: tiles.map(() => 0), tray: [], aside: [] };
   if (ctx.saved?.k) tiles = tiles.map((t, i) => ({ ...t, k: ctx.saved.k[i] }));
-  let cap = ctx.saved?.cap || SLOTS;
+  let cap = ctx.saved?.cap || level.slots;
   let past = [];
   let row = state.tray.map(i => ({ i })); // what the ribbon shows, sewn ones until they are off
   let hint = null;
@@ -276,7 +276,7 @@ export function start(ctx) {
     stage.wake();
   }
   function more() {
-    if (cap > SLOTS) return ctx.toast('That is as long as the ribbon gets.');
+    if (cap > level.slots) return ctx.toast('That is as long as the ribbon gets.');
     cap++;
     plan = [];
     ctx.play('pop', 5);

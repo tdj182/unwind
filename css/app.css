@@ -303,6 +303,13 @@ svg { display: block; }
 .purse small { display: block; margin-top: 5px; font-size: 13px; font-weight: 600; color: #6a5f86; }
 .levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 8px; margin-top: 16px; max-height: 44vh; overflow: auto; padding: 3px; }
 .levels button { height: 48px; border-radius: 12px; font-weight: 700; background: #e6d8b6; }
+.levels button { position: relative; }
+.levels .star { position: absolute; right: 3px; top: 3px; width: 14px; height: 14px; color: #c98a17; }
+.levels .here .star { color: #ffd257; }
+.star svg, .clean svg { display: block; width: 100%; }
+.modenote { margin-top: 8px; font-size: 14px; text-align: center; }
+.clean { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 12px; font-weight: 700; }
+.clean span { width: 21px; flex: none; color: #c98a17; }
 .levels .here { background: var(--ink); color: #fff; }
 .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 12px; margin-top: 16px; }
 .pics button { text-align: center; font-size: 13px; font-weight: 700; line-height: 1.2; }

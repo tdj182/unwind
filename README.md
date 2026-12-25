@@ -27,6 +27,9 @@ like an app, even offline.
 Levels are made as you go, so none of the games run out, and each one can be
 finished. New rules turn up as the levels climb.
 
+Pour, Shelf Sort and Patch Match also have a Tricky set of levels, open from the
+start, for anyone who wants less room to move. Tap the level number to switch.
+
 There is also:
 
 - **A cottage** to furnish with the yarn you earn from finishing levels, and a

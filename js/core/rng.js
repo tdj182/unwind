@@ -9,9 +9,12 @@ export function hash(text) {
 // at first, about half the time later on (undo and extras are free).
 export const mercy = n => Math.max(0.45, Math.min(1, 1.12 - n * 0.04));
 
+// The same for Tricky, but for a careful player: most games at first, then one in
+// seven (undo and extras are as free as ever).
+export const tough = n => Math.max(0.15, 0.75 - n * 0.04);
+
 // Of several versions of a level, the one closest to how hard it should be.
-export function fitting(n, make, winRate, tries = 10) {
-  const goal = mercy(n);
+export function fitting(n, make, winRate, tries = 10, goal = mercy(n)) {
   let best = null;
   let off = Infinity;
   for (let k = 0; k < tries; k++) {

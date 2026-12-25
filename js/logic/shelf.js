@@ -1,6 +1,6 @@
 // Shelf Sort: three spots to a cubby, more rows waiting behind. Three alike in
 // one cubby go in the bag; an emptied cubby brings its next row forward.
-import { makeRng } from '../core/rng.js';
+import { makeRng, fitting, tough } from '../core/rng.js';
 
 export const GOODS = ['teapot', 'cupcake', 'strawberry', 'cactus', 'honey-pot', 'potted-plant', 'teddy-bear', 'candle', 'books', 'avocado', 'soft-ice-cream', 'doughnut', 'mushroom', 'bubble-tea', 'sunflower', 'wrapped-gift', 'duck', 'lotion-bottle', 'yarn', 'backpack', 'camera', 'watermelon', 'lemon', 'peach', 'cherries', 'glass-of-milk', 'cookie', 'nesting-dolls', 'crystal-ball', 'pancakes', 'croissant', 'pretzel', 'alarm-clock', 'pineapple', 'grapes', 'popcorn', 'trophy', 'balloon', 'crown', 'bell'];
 
@@ -105,13 +105,21 @@ export function solve(start, { tries = 80, seed = 1, budget = Infinity, level = 
   return best;
 }
 
-export function makeLevel(n) {
-  const count = Math.min(4 + Math.floor(n * 0.6), 15); // cubbies
-  const kinds = Math.min(3 + n, 26);
-  const deep = n <= 2 ? 1 : n <= 6 ? 2 : 3;
-  for (let k = 0; ; k++) {
-    const r = makeRng('shelf:' + n + ':' + k);
-    const free = Math.max(3, Math.min(6, Math.round(count * 0.4)));
+// Tricky: only three free spots however big the cabinet, more kinds, and rows
+// behind from the start.
+export function makeLevel(n, tricky = false) {
+  if (!tricky) return build(n, false, 0);
+  let at = 0;
+  const easy = (lv, k) => { let won = 0; for (let t = 0; t < 12; t++) if (solve(lv.shelves, { tries: 1, seed: k * 50 + t + 900, level: lv })) won++; return won ? won / 12 : 1; }; // never won: too hard for the hints as well
+  return fitting(n, () => { const lv = build(n, true, at); at = lv.at + 1; delete lv.at; return lv; }, easy, 6, tough(n));
+}
+function build(n, tricky, from) {
+  const count = tricky ? Math.min(7 + Math.floor(n * 0.8), 15) : Math.min(4 + Math.floor(n * 0.6), 15); // cubbies
+  const kinds = tricky ? Math.min(9 + n, 30) : Math.min(3 + n, 26);
+  const deep = tricky ? (n <= 3 ? 2 : 3) : n <= 2 ? 1 : n <= 6 ? 2 : 3;
+  for (let k = from; ; k++) {
+    const r = makeRng((tricky ? 'shelf tricky:' : 'shelf:') + n + ':' + k);
+    const free = tricky ? 3 : Math.max(3, Math.min(6, Math.round(count * 0.4)));
     const names = r.sample(GOODS, kinds);
     const room = count * 3 - free;
     let triples = Math.max(kinds, Math.floor(room / 3));
@@ -134,11 +142,14 @@ export function makeLevel(n) {
     if (shelves.some(s => bare(s[0]) && s.length > 1)) shelves.forEach(s => { if (bare(s[0]) && s.length > 1) s.shift(); });
     if (shelves.some(s => s.some(alike))) continue;
     const level = { shelves, total: triples * 3, locks: null };
-    if (n >= 8 && n % 3 === 2) { // locked doors, on cubbies with nothing free in front
+    if (n >= (tricky ? 5 : 8) && n % 3 === 2) { // locked doors, on cubbies with nothing free in front
       const doors = r.shuffle(shelves.map((_, j) => j).filter(j => !shelves[j][0].includes(null))).slice(0, n < 17 ? 1 : 2);
       if (!doors.length) continue;
       level.locks = Object.fromEntries(doors.map((j, i) => [j, 2 + i * 2 + r.int(0, 1)]));
     }
-    if (solve(shelves, { tries: 40, seed: k + 1, level })) return level;
+    if (solve(shelves, { tries: 40, seed: k + 1, level })) {
+      if (!tricky) return level;
+      if (solve(shelves, { tries: 200, seed: 7, level })) return { ...level, at: k }; // as the game's hints look for it
+    }
   }
 }
