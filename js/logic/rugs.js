@@ -213,3 +213,33 @@ export function makeLevel(n) {
     fringe: style !== 'round' && r.chance(0.75),
   };
 }
+
+// What lifts what. Every spot is one or two of these, the top one last.
+export const CURES = { coffee: 'vinegar', grease: 'soda', gum: 'ice' };
+export const WIDE = 300; // a rug's width in its own units
+
+// The work on a rug besides its mud: clumps that need the jet held on them, and
+// spots to treat. From level 4 some spots lie on top of another.
+export function jobs(level) {
+  const r = makeRng('rugjobs:' + level.seed);
+  const h = WIDE * level.shape[1];
+  const taken = [];
+  const place = (edge, gap) => {
+    for (let t = 0; ; t++) {
+      const p = { x: r.range(edge, WIDE - edge), y: r.range(edge, h - edge) };
+      if (level.round && Math.hypot(p.x - WIDE / 2, p.y - h / 2) > WIDE / 2 - edge) continue;
+      if (t < 400 && taken.some(q => Math.hypot(q.x - p.x, q.y - p.y) < gap)) continue;
+      taken.push(p);
+      return p;
+    }
+  };
+  const kinds = r.shuffle(Object.keys(CURES));
+  const spots = Array.from({ length: level.stains }, (_, i) => {
+    const top = kinds[i % 3];
+    const two = level.seed >= 4 && r.chance(0.4);
+    return { ...place(44, 72), kinds: two ? [r.pick(kinds.filter(k => k !== top)), top] : [top], seed: r.int(1, 1e6) };
+  });
+  taken.length = 0;
+  const clods = Array.from({ length: Math.min(3 + Math.floor(level.seed / 3), 7) }, () => ({ ...place(34, 62), r: r.range(17, 23), seed: r.int(1, 1e6) }));
+  return { spots, clods };
+}

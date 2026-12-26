@@ -1,5 +1,5 @@
 // Plays offline. FILES and VERSION are written by tools/stamp.mjs.
-const VERSION = '448ed70cdc';
+const VERSION = '8e9127afd3';
 const FILES = [
   './',
   'index.html',

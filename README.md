@@ -13,7 +13,7 @@ like an app, even offline.
 | Unravel | Spools pulling yarn out of a knitted picture |
 | Cube Away | The 3D cube of blocks with arrows |
 | Tidy Up | Scrubbing and putting away a messy room |
-| Rug Wash | Hosing the mud off a filthy rug |
+| Rug Wash | Hosing, scrubbing and drying a filthy rug |
 | Color by Number | Pictures and endless mandalas |
 | Patch Match | Three alike off a pile of tiles |
 | Yarn Drop | Balls that merge into bigger ones |

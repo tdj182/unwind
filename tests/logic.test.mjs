@@ -266,6 +266,18 @@ test('rugs: levels are complete', () => {
   for (const n of LEVELS) assert.ok(rugs.STYLES.includes(rugs.makeLevel(n).style ?? rugs.makeLevel(n).rug?.style), `level ${n}`);
 });
 
+test('rugs: spots and clumps are on the rug, apart, and every spot has a cure', () => {
+  for (const n of LEVELS) {
+    const lv = rugs.makeLevel(n);
+    const { spots, clods } = rugs.jobs(lv);
+    assert.deepEqual(rugs.jobs(lv), { spots, clods });
+    const h = rugs.WIDE * lv.shape[1];
+    for (const q of [...spots, ...clods]) assert.ok(lv.round ? Math.hypot(q.x - rugs.WIDE / 2, q.y - h / 2) < rugs.WIDE / 2 - 25 : q.x > 25 && q.x < rugs.WIDE - 25 && q.y > 25 && q.y < h - 25, `rug ${n}`);
+    for (const list of [spots, clods]) list.forEach((a, i) => list.slice(i + 1).forEach(b => assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > 50, `rug ${n} crowded`)));
+    for (const s of spots) { assert.ok(s.kinds.every(k => rugs.CURES[k])); assert.equal(new Set(s.kinds).size, s.kinds.length); }
+  }
+});
+
 test('daily: three different games a day, the same for everyone', () => {
   const games = new Set();
   for (let d = 0; d < 400; d++) {
