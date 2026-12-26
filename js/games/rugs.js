@@ -1,5 +1,5 @@
 // Rug Wash. Every tool is used in its own way: the hose is held on clumps, each
-// spot wants the right cleaner, soap is dropped so it spreads, the brush likes
+// spot wants the right cleaner, soap is laid in lines that spread, the brush likes
 // circles, the rinse herds the foam off, the squeegee wants one long pull.
 import { makeLevel, paintRug, jobs, CURES, WIDE } from '../logic/rugs.js';
 import { makeRng } from '../core/rng.js';
@@ -15,7 +15,7 @@ const CELL = 10;
 const STEPS = [
   { id: 'hose', layer: 'mud', r: 46, loop: 'spray', note: 'Hose the mud off. Hold still on the clumps.' },
   { id: 'spot', note: 'Pick a cleaner, then tap the spots it is good for.' },
-  { id: 'soap', note: 'Tap to drop soap. It spreads, so space it out.' },
+  { id: 'soap', r: 44, loop: 'foam', note: 'Drag lines of soap. They spread out.' },
   { id: 'brush', layer: 'grime', r: 40, loop: 'brush', note: 'Scrub in circles to build up the suds.' },
   { id: 'hose', layer: 'foam', r: 40, loop: 'rinse', note: 'Chase the foam off the edge.' },
   { id: 'blade', layer: 'wet', r: 58, loop: 'squeegee', note: 'One long pull, right over the edge.' },
@@ -39,7 +39,7 @@ export function start(ctx) {
   const spots = todo.spots.map(q => ({ ...q, x: q.x + M, y: q.y + M, kinds: q.kinds.slice(), fizz: 0, shake: 0 }));
   const layers = spots.reduce((t, q) => t + q.kinds.length, 0);
   let cleaner = 'vinegar';
-  let drops = []; // dollops of soap: { x, y, t }
+  let lines = []; // of soap, each a list of points: { x, y, at }
   let clumps = []; // foam on the move
   let clumps0 = 1;
   let swirl = 0; // 0 to 1: how round the brush is going
@@ -48,7 +48,6 @@ export function start(ctx) {
   let carry = 0; // water in front of the squeegee
   let pulls = 0;
   let pulled = false; // this stroke took some water over the edge
-  let squirts = 0;
   let byHand = !ctx.saved; // for the line on the last sheet
 
   let step = clamp(ctx.saved?.step || 0, 0, LAST);
@@ -254,7 +253,7 @@ export function start(ctx) {
     L.soap = L.soap || still(W, H, () => {}, Q);
     L.foam = L.foam || still(W, H, () => {}, Q);
     L.dab = still(64, 64, c => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#000'); g.addColorStop(0.62, 'rgba(0,0,0,.85)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }, 1);
-    if (step === 3) { if (!drops.length) drops = lattice(); bake(); }
+    if (step === 3) { if (!lines.length) lines = lanes(); bake(); }
     if (step === 4 && !clumps.length) lather();
     stage?.wake();
   }
@@ -375,7 +374,8 @@ export function start(ctx) {
         const at = scr(x, y);
         fx.burst(at.x, at.y, { n: 2, kind: step ? 'bubble' : 'dot', colors: [wet, '#d9efff', lighter(wet, 0.3)], speed: 170, size: 3.4 * view.k, gravity: 340, life: 0.5, from: s.r * 0.5 * view.k });
       }
-    } else if (s.id === 'brush') {
+    } else if (s.id === 'soap') squeeze(x, y);
+    else if (s.id === 'brush') {
       const p = way * lerp(0.0035, 0.05, swirl);
       const rad = brushR();
       hit(x, y, rad, p);
@@ -404,7 +404,7 @@ export function start(ctx) {
     if (step === 0) {
       if (clear() < 0.94) return;
       if (clods.some(q => q.hp > 0)) { ctx.note('Now hold the jet still on each clump.'); return; }
-    } else if (step === 1 || step === 4) { if (frac() < 1) return; } else if (step === 5) { if (clear() < 0.955 || carry > 6) return; if (pulled) { pulls++; pulled = false; } } else if (clear() < (step === 2 ? 0.93 : 0.955)) return;
+    } else if (step === 1 || step === 4) { if (frac() < 1) return; } else if (step === 5) { if (clear() < 0.955 || carry > 6) return; if (pulled) { pulls++; pulled = false; } } else if (clear() < (step === 2 ? 0.965 : 0.955)) return;
     finish();
   }
 
@@ -459,29 +459,33 @@ export function start(ctx) {
     stage.tween({ dur: 0.4, on: t => { q.shake = 1 - t; } });
   }
 
-  // a dollop of soap runs out into a puddle
-  const RUN = 62;
-  function squirt(x, y) {
-    if (hit(x, y, RUN, 9) < 4) { ctx.play('tap'); return; }
-    const d = { x, y, t: 0.12, turn: Math.random() * 6 };
-    drops.push(d);
-    squirts++;
-    ctx.play('squish');
-    ctx.buzz(7);
-    stage.tween({ dur: 0.55, on: t => { d.t = Math.max(0.12, t); } });
-    ctx.progress((step + frac()) / STEPS.length);
-    if (!auto) check();
+  // a line of soap follows the finger and runs out to both sides
+  let laying = false; // the line is still being drawn
+  function squeeze(x, y) {
+    const line = lines[lines.length - 1];
+    const end = laying && line[line.length - 1];
+    if (end && Math.hypot(end.x - x, end.y - y) < 8) return;
+    if (!laying) lines.push([]);
+    laying = true;
+    lines[lines.length - 1].push({ x, y, at: tick });
+    hit(x, y, S().r, 9);
   }
-  const lattice = () => { const out = []; for (let y = M + 40, k = 0; y < H - M + 20; y += 74, k++) for (let x = M + (k % 2 ? 0 : 44); x < W; x += 88) out.push({ x, y, t: 1, turn: x + y }); return out; };
-  function dollop(c, d) {
-    const edge = (grow, dy) => { c.beginPath(); for (let i = 0; i <= 36; i++) { const a = i / 36 * 6.283; const q = (RUN + grow) * d.t * (1 + 0.05 * Math.sin(a * 5 + d.turn) + 0.035 * Math.sin(a * 9 + d.turn * 2)); c.lineTo(d.x + Math.cos(a) * q, d.y + dy + Math.sin(a) * q); } c.fill(); };
-    c.fillStyle = darker(soapTint[0], 0.3); edge(1, 2.4);
-    c.fillStyle = soapTint[0]; edge(0, 0);
-    c.strokeStyle = soapTint[1]; c.lineCap = 'round'; c.lineWidth = 5 * d.t; c.globalAlpha = 0.75;
-    c.beginPath(); for (let i = 0; i < 46; i++) { const a = i * 0.34 + d.turn; const q = i * 1.02 * d.t; c.lineTo(d.x + Math.cos(a) * q, d.y + Math.sin(a) * q); } c.stroke();
-    c.globalAlpha = 1;
+  const spread = q => { const t = clamp((tick - q.at) / 0.6, 0, 1); return 0.2 + 0.8 * (1 - (1 - t) ** 3); };
+  const running = () => step === 2 && lines.some(line => tick - line[line.length - 1].at < 0.7);
+  const lanes = () => { const out = []; for (let y = M + 26; y < H - M + 20; y += 55) { const line = []; for (let x = M; x <= W - M; x += 9) line.push({ x, y, at: -9 }); out.push(line); } return out; };
+  function paintSoap(c) {
+    const pool = (grow, dy) => { c.beginPath(); for (const line of lines) line.forEach((q, i) => { const rad = (46 + 3 * Math.sin(i * 0.8 + q.y)) * spread(q) + grow; c.moveTo(q.x + rad, q.y + dy); c.arc(q.x, q.y + dy, rad, 0, 7); }); c.fill(); };
+    c.fillStyle = darker(soapTint[0], 0.3); pool(1, 2.4);
+    c.fillStyle = soapTint[0]; pool(0, 0);
+    // the bead itself, wavy as it leaves the bottle
+    c.lineCap = c.lineJoin = 'round';
+    for (const line of lines) {
+      const way = () => { c.beginPath(); line.forEach((q, i) => { const a = line[Math.max(0, i - 1)]; const b = line[Math.min(line.length - 1, i + 1)]; const d = Math.hypot(b.x - a.x, b.y - a.y) || 1; const o = Math.sin(i * 1.15) * 8; c.lineTo(q.x - (b.y - a.y) / d * o, q.y + (b.x - a.x) / d * o); }); if (line.length === 1) c.lineTo(line[0].x + 0.1, line[0].y); c.stroke(); };
+      c.strokeStyle = darker(soapTint[0], 0.16); c.lineWidth = 10; way();
+      c.strokeStyle = soapTint[1]; c.lineWidth = 6.5; way();
+    }
   }
-  function bake() { const c = L.soap.getContext('2d'); c.clearRect(0, 0, W, H); c.save(); shape(c, -1); c.clip(); for (const d of drops) dollop(c, { ...d, t: 1 }); c.restore(); }
+  function bake() { const c = L.soap.getContext('2d'); c.clearRect(0, 0, W, H); for (const line of lines) for (const q of line) q.at = -9; c.save(); shape(c, -1); c.clip(); paintSoap(c); c.restore(); }
 
   // going round and round builds suds under the brush, and it reaches further
   function whirl(p) {
@@ -637,7 +641,7 @@ export function start(ctx) {
     for (let i = 0; i < 16; i++) { const at = scr(M + Math.random() * RW, M + Math.random() * RH); setTimeout(() => { if (!ctx.live()) return; fx.burst(at.x, at.y, { n: 4, colors: ['#ffffff', '#fff3bf', '#ffd257'], speed: 60, size: 11, life: 0.9 }); stage.wake(); }, i * 70); }
     stage.tween({ dur: 0.9, on: t => { L.lift = Math.sin(t * Math.PI); } });
     const fig = (cv, name) => el('figure', {}, cv, el('figcaption', {}, name));
-    ctx.win({ wait: 1500, title: 'Good as new.', text: byHand ? `${squirts} squirts of soap, and dry in ${pulls} ${pulls === 1 ? 'pull' : 'pulls'}. All by hand.` : undefined, body: el('div', { class: 'pair' }, fig(before || beforeShot(), 'Before'), fig(after, 'After')) });
+    ctx.win({ wait: 1500, title: 'Good as new.', text: byHand ? `Soaped in ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}, and dry in ${pulls} ${pulls === 1 ? 'pull' : 'pulls'}. All by hand.` : undefined, body: el('div', { class: 'pair' }, fig(before || beforeShot(), 'Before'), fig(after, 'After')) });
   }
 
   function tools() {
@@ -673,13 +677,6 @@ export function start(ctx) {
       next();
       return;
     }
-    if (step === 2) {
-      auto = { idle: true };
-      const todo_ = lattice();
-      const next = () => { const d = todo_.shift(); if (!d) { left = 0; finish(); return; } squirt(d.x, d.y); stage.tween({ dur: 0.09, done: next }); };
-      next();
-      return;
-    }
     const gap = S().r * 1.25;
     const pts = [];
     if (step === 3) swirl = 1;
@@ -712,7 +709,7 @@ export function start(ctx) {
   function showMe(t) {
     if (step === 3) return { x: W * 0.5 + Math.cos(t * 4) * 40, y: H * 0.55 + Math.sin(t * 4) * 40 };
     if (step === 5) { const q = (t * 0.45) % 1; angle = 0; return { x: W * 0.5, y: H * (0.04 + q * 0.96) }; }
-    if (step === 2) { const q = Math.floor(t * 0.9) % 3; return { x: W * [0.3, 0.7, 0.45][q], y: H * [0.3, 0.42, 0.66][q] }; }
+    if (step === 2) return { x: W * (0.5 + 0.3 * Math.sin(t * 1.6)), y: H * (0.3 + 0.35 * ((t * 0.12) % 1)) };
     if (step === 0) { const q = clods.find(z => z.hp > 0) || clods[0]; return { x: q.x + Math.sin(t * 3) * 5, y: q.y + 6 }; }
     return { x: W * 0.5 + Math.cos(t) * W * 0.2, y: H * 0.5 + Math.sin(t) * H * 0.2 };
   }
@@ -722,7 +719,7 @@ export function start(ctx) {
     quiet += dt;
     const foamy = drift(dt);
     for (const q of clods) { if (q.hot > 0) q.hot -= dt; else if (q.hp > 0 && q.hp < 1) q.hp = Math.min(1, q.hp + dt * 0.5); }
-    if (auto?.idle) { /* spots and soap run on tweens */ } else if (auto) {
+    if (auto?.idle) { /* spots run on tweens */ } else if (auto) {
       const a = auto.pts[auto.i];
       const b = auto.pts[auto.i + 1];
       if (!b) { auto = null; hum(false); if (!ending) { for (const k of grid.keys()) grid[k] = 0; left = 0; finish(); } } else {
@@ -766,7 +763,7 @@ export function start(ctx) {
       }
     }
     if (step === 0) { layer('mud', fade('mud')); clods.forEach(q => clod(c, q)); }
-    if (step === 2) { c.save(); shape(c, -1); c.clip(); for (const d of drops) dollop(c, d); c.restore(); }
+    if (step === 2) { c.save(); shape(c, -1); c.clip(); paintSoap(c); c.restore(); }
     if (step === 3) { layer('soap', ending ? 1 - ending : 1); layer('foam'); }
     if (step === 4) { c.globalAlpha = ending ? 1 - ending : 1; for (const q of clumps) { const s = q.s * (0.6 + 0.4 * q.life); c.drawImage(suds[q.k], q.x - s / 2, q.y - s / 2, s, s); } c.globalAlpha = 1; }
 
@@ -787,7 +784,7 @@ export function start(ctx) {
     let ghost = false;
     if (!at && step <= LAST && step !== 1 && !ending) { ghost = true; const t = tick * 0.9; at = showMe(t); }
     if (at && step <= LAST && !ending && !(step === 1 && auto)) { c.save(); if (ghost) c.globalAlpha = 0.8; const p = scr(at.x, at.y); c.translate(p.x, p.y); c.scale(k, k); tool(c, S(), (down || auto) && !ghost); c.restore(); }
-    return down || !!auto || flying || foamy || ending > 0 || (ghost && quiet < 12) || clods.some(q => q.hp > 0 && q.hp < 1) || (step <= LAST && clear() > 0.6);
+    return down || !!auto || flying || foamy || running() || ending > 0 || (ghost && quiet < 12) || clods.some(q => q.hp > 0 && q.hp < 1) || (step <= LAST && clear() > 0.6);
   }
 
   function tool(c, s, on) {
@@ -874,7 +871,7 @@ export function start(ctx) {
       hover = null;
       pointer = rug(p);
       if (step === 1) { dabAt(pointer); return; }
-      if (step === 2) { if (within(pointer.x, pointer.y)) squirt(pointer.x, pointer.y); return; }
+      laying = false;
       down = true;
       mark = null;
       carry = 0;
@@ -885,7 +882,7 @@ export function start(ctx) {
     cancel() { lift(); },
     up() { lift(); },
   });
-  function lift() { if (down && step === 5 && !auto && !ending && pointer) letGo(pointer); down = false; swirl *= 0.3; if (!auto) for (const s of STEPS) if (s.loop) ctx.loop(s.loop, false); }
+  function lift() { laying = false; if (down && step === 5 && !auto && !ending && pointer) letGo(pointer); down = false; swirl *= 0.3; if (!auto) for (const s of STEPS) if (s.loop) ctx.loop(s.loop, false); }
   function hum(on) { const s = S(); if (s?.loop) ctx.loop(s.loop, on); }
 
   const undress = whenDressed(() => { dress(); before = beforeShot(); });
@@ -897,7 +894,7 @@ export function start(ctx) {
     test: {
       step: () => { if (step > LAST || ending) return false; for (const k of grid.keys()) grid[k] = 0; left = 0; finish(); return true; },
       left: () => STEPS.length - step,
-      state: () => ({ step, frac: frac(), clear: clear(), view, W, H, clods, spots, clumps: clumps.length, swirl, carry, pulls, squirts, cleaner, ready: !!L.clean && !ending }),
+      state: () => ({ step, frac: frac(), clear: clear(), view, W, H, clods, spots, clumps: clumps.length, swirl, carry, pulls, lines: lines.length, cleaner, ready: !!L.clean && !ending }),
     },
   };
 }
