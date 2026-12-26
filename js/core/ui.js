@@ -28,6 +28,7 @@ export const icons = {
   badge: svg('<circle cx="12" cy="9.5" r="5.5"/><path d="M8.5 14l-1.5 7 5-2.5 5 2.5-1.5-7"/>'),
   paw: svg('<ellipse cx="12" cy="15.5" rx="4.2" ry="3.5"/><circle cx="6" cy="11" r="1.5"/><circle cx="9.5" cy="7" r="1.5"/><circle cx="14.5" cy="7" r="1.5"/><circle cx="18" cy="11" r="1.5"/>'),
   next: svg('<path d="M9 5l7 7-7 7"/>'),
+  mallet: svg('<path d="M4 9l6-6 6 6-6 6zM12.5 12.5L20 20"/>'),
   hose: svg('<path d="M4 8h7l3 3v3h-4l-1.5-2H4z"/><path d="M17 11.500h.01M20 9.500h.01M20 13.500h.01M18.5 16.500h.01" stroke-width="3"/>'),
   soap: svg('<path d="M8 10h8v9a2 2 0 01-2 2h-4a2 2 0 01-2-2z"/><path d="M12 10V6h4M9 6h5"/>'),
   brush: svg('<rect x="4" y="8" width="16" height="5" rx="2.5"/><path d="M6.5 13v5M10 13v5M14 13v5M17.5 13v5"/>'),

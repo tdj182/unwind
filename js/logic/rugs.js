@@ -218,7 +218,7 @@ export function makeLevel(n) {
 export const CURES = { coffee: 'vinegar', grease: 'soda', gum: 'ice' };
 export const WIDE = 300; // a rug's width in its own units
 
-// The work on a rug besides its mud: clumps that need the jet held on them, and
+// The work on a rug besides its mud: clumps to break with the mallet, and
 // spots to treat. From level 4 some spots lie on top of another.
 export function jobs(level) {
   const r = makeRng('rugjobs:' + level.seed);

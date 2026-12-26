@@ -1,4 +1,4 @@
-// Rug Wash. Every tool is used in its own way: the hose is held on clumps, each
+// Rug Wash. Every tool is used in its own way: the mallet breaks up clumps, each
 // spot wants the right cleaner, soap is laid in lines that spread, the brush likes
 // circles, the rinse herds the foam off, the squeegee wants one long pull.
 import { makeLevel, paintRug, jobs, CURES, WIDE } from '../logic/rugs.js';
@@ -6,15 +6,17 @@ import { makeRng } from '../core/rng.js';
 import { Stage, roundRect, clamp, lerp, itemImage } from '../core/stage.js';
 import { still, grain, whenDressed, lighter, darker, mix } from '../core/skin.js';
 import { Fx } from '../core/fx.js';
-import { el } from '../core/ui.js';
+import { el, calm } from '../core/ui.js';
 import { earn } from '../core/wallet.js';
 
 const RW = WIDE; // the rug is this wide in its own units, whatever the screen
 const M = 17; // room round it for the fringe
 const CELL = 10;
+const [CHIP, HOSE, SPOT, SOAP, BRUSH, RINSE, DRY] = [0, 1, 2, 3, 4, 5, 6];
 const STEPS = [
-  { id: 'hose', layer: 'mud', r: 46, loop: 'spray', note: 'Hose the mud off. Hold still on the clumps.' },
-  { id: 'spot', note: 'Pick a cleaner, then tap the spots it is good for.' },
+  { id: 'chip', note: 'Tap the clumps to break them up.' },
+  { id: 'hose', layer: 'mud', r: 46, loop: 'spray', note: 'Hose the mud off.' },
+  { id: 'spot', note: '' },
   { id: 'soap', r: 44, loop: 'foam', note: 'Drag lines of soap. They spread out.' },
   { id: 'brush', layer: 'grime', r: 40, loop: 'brush', note: 'Scrub in circles to build up the suds.' },
   { id: 'hose', layer: 'foam', r: 40, loop: 'rinse', note: 'Chase the foam off the edge.' },
@@ -193,11 +195,17 @@ export function start(ctx) {
       const key = kind + q.seed;
       if (!pics.has(key)) pics.set(key, still(90, 90, p => { p.translate(45, 45); paintSpot(p, kind, q.seed); }, Q));
       const top = i === q.kinds.length - 1;
-      c.globalAlpha = (top ? 1 - q.fizz : 1) * (ending && step === 1 ? 1 - ending : 1);
+      c.globalAlpha = (top ? 1 - q.fizz : 1) * (ending && step === SPOT ? 1 - ending : 1);
       const s = 90 * (top ? 1 + q.fizz * 0.12 : 1) * (q.kinds.length > 1 && i === 0 && kind === 'gum' ? 1.5 : 1);
       c.drawImage(pics.get(key), -s / 2, -s / 2, s, s);
     });
-    if (step === 1 && !q.busy) { c.globalAlpha = 1; c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 2.4; c.setLineDash([5, 6]); c.beginPath(); c.arc(0, 0, 42, 0, 7); c.stroke(); }
+    if (step === SPOT && !q.busy && !ending) {
+      const good = CURES[topOf(q)] === cleaner;
+      const beat = still_ ? 0.5 : 0.5 + 0.5 * Math.sin(tick * 4.5);
+      c.globalAlpha = 1;
+      c.beginPath(); c.arc(0, 0, good ? 40 + beat * 4 : 40, 0, 7);
+      if (good) { c.strokeStyle = `rgba(255,214,90,${0.25 + beat * 0.25})`; c.lineWidth = 11; c.stroke(); c.strokeStyle = '#ffe28a'; c.lineWidth = 3.6; c.stroke(); } else { c.strokeStyle = 'rgba(255,255,255,.42)'; c.lineWidth = 2; c.setLineDash([4, 7]); c.stroke(); }
+    }
     c.restore();
   }
   function clod(c, q) {
@@ -225,8 +233,17 @@ export function start(ctx) {
       p.lineCap = 'round'; p.lineWidth = 2;
       for (let i = 0; i < 4; i++) { const a = g() * 6.283; const x = 35 + Math.cos(a) * q.r * 0.8; const y = 33 + Math.sin(a) * q.r * 0.7; p.strokeStyle = i % 2 ? '#86a648' : '#5f8236'; p.beginPath(); p.moveTo(x, y); p.quadraticCurveTo(x + g.range(-5, 5), y - 6, x + g.range(-9, 9), y - g.range(7, 12)); p.stroke(); }
     }, Q);
-    c.drawImage(q.cv, q.x - 35 + jig, q.y - 35, 70, 70);
-    if (q.hp < 1) { c.lineCap = 'round'; c.strokeStyle = 'rgba(30,16,30,.4)'; c.lineWidth = 7; c.beginPath(); c.arc(q.x, q.y, q.r + 11, 0, 7); c.stroke(); c.strokeStyle = '#ffffff'; c.lineWidth = 4.4; c.beginPath(); c.arc(q.x, q.y, q.r + 11, -1.57, -1.57 + (1 - q.hp) * 6.283); c.stroke(); }
+    // knocked, it comes apart in four
+    const gap = (1 - q.hp) * 7;
+    if (!gap) c.drawImage(q.cv, q.x - 35, q.y - 35, 70, 70);
+    else for (let i = 0; i < 4; i++) {
+      const a = q.seed % 6 + i * 1.5708;
+      c.save();
+      c.translate(q.x + jig + Math.cos(a + 0.785) * gap, q.y + Math.sin(a + 0.785) * gap);
+      c.beginPath(); c.moveTo(0, 0); c.arc(0, 0, 40, a, a + 1.5708); c.closePath(); c.clip();
+      c.drawImage(q.cv, -35, -35, 70, 70);
+      c.restore();
+    }
   }
 
   function paintWet(c) {
@@ -247,14 +264,14 @@ export function start(ctx) {
   function dress() {
     L.clean = still(W, H, paintClean, Q);
     // what went before stays as it was; a layer is only painted while it is needed
-    L.mud = L.mud || still(W, H, step === 0 ? paintMud : () => {}, Q);
-    L.grime = L.grime || still(W, H, step <= 3 ? paintGrime : () => {}, Q);
+    L.mud = L.mud || still(W, H, step <= HOSE ? paintMud : () => {}, Q);
+    L.grime = L.grime || still(W, H, step <= BRUSH ? paintGrime : () => {}, Q);
     L.wet = L.wet || still(W, H, paintWet, Q);
     L.soap = L.soap || still(W, H, () => {}, Q);
     L.foam = L.foam || still(W, H, () => {}, Q);
     L.dab = still(64, 64, c => { const g = c.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#000'); g.addColorStop(0.62, 'rgba(0,0,0,.85)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); }, 1);
-    if (step === 3) { if (!lines.length) lines = lanes(); bake(); }
-    if (step === 4 && !clumps.length) lather();
+    if (step === BRUSH) { if (!lines.length) lines = lanes(); bake(); }
+    if (step === RINSE && !clumps.length) lather();
     stage?.wake();
   }
 
@@ -293,9 +310,9 @@ export function start(ctx) {
   const clear = () => 1 - left / total;
   // how much of this step is done
   const frac = () => {
-    if (step === 0) return clear() * 0.75 + clods.filter(q => q.hp <= 0).length / clods.length * 0.25;
-    if (step === 1) return 1 - spots.reduce((t, q) => t + q.kinds.length, 0) / layers;
-    if (step === 4) return 1 - clumps.length / clumps0;
+    if (step === CHIP) return 1 - clods.reduce((t, q) => t + Math.max(0, q.hp), 0) / clods.length;
+    if (step === SPOT) return 1 - spots.reduce((t, q) => t + q.kinds.length, 0) / layers;
+    if (step === RINSE) return 1 - clumps.length / clumps0;
     return clear();
   };
 
@@ -364,15 +381,14 @@ export function start(ctx) {
     quiet = 0;
     if (s.id === 'hose') {
       const p = Math.min(1, dt * 11 + way * 0.022);
-      if (step === 0) {
+      if (step === HOSE) {
         hit(x, y, s.r, p);
         erase(L.mud, x, y, s.r * 1.12, p);
-        jet(x, y, dt);
       } else shove(x, y, dt, way);
-      const wet = step === 0 ? mix(level.dirt.tint, '#bcd6e8', clear() * 0.8) : '#eef6ff';
+      const wet = step === HOSE ? mix(level.dirt.tint, '#bcd6e8', clear() * 0.8) : '#eef6ff';
       if (Math.random() < 0.75) {
         const at = scr(x, y);
-        fx.burst(at.x, at.y, { n: 2, kind: step ? 'bubble' : 'dot', colors: [wet, '#d9efff', lighter(wet, 0.3)], speed: 170, size: 3.4 * view.k, gravity: 340, life: 0.5, from: s.r * 0.5 * view.k });
+        fx.burst(at.x, at.y, { n: 2, kind: step === RINSE ? 'bubble' : 'dot', colors: [wet, '#d9efff', lighter(wet, 0.3)], speed: 170, size: 3.4 * view.k, gravity: 340, life: 0.5, from: s.r * 0.5 * view.k });
       }
     } else if (s.id === 'soap') squeeze(x, y);
     else if (s.id === 'brush') {
@@ -396,41 +412,69 @@ export function start(ctx) {
       if (Math.random() < 0.3) { const at = scr(x + Math.cos(angle) * s.r * (Math.random() * 2 - 1), y + Math.sin(angle) * s.r * (Math.random() * 2 - 1)); fx.burst(at.x, at.y, { n: 1, kind: 'dot', colors: ['#cfe6f5', '#e9f6ff'], speed: 60, size: 2.6 * view.k, gravity: 260, life: 0.45 }); }
     }
     ctx.progress((step + frac()) / STEPS.length);
-    if (step === 0 && !lost.found && valueAt(lost.x, lost.y) <= 0.05) find();
+    if (step === HOSE && !lost.found && valueAt(lost.x, lost.y) <= 0.05) find();
     check();
   }
   function check() {
     if (ending || step > LAST) return;
-    if (step === 0) {
-      if (clear() < 0.94) return;
-      if (clods.some(q => q.hp > 0)) { ctx.note('Now hold the jet still on each clump.'); return; }
-    } else if (step === 1 || step === 4) { if (frac() < 1) return; } else if (step === 5) { if (clear() < 0.955 || carry > 6) return; if (pulled) { pulls++; pulled = false; } } else if (clear() < (step === 2 ? 0.965 : 0.955)) return;
+    if (step === CHIP || step === SPOT || step === RINSE) { if (frac() < 1) return; } else if (step === DRY) { if (clear() < 0.955 || carry > 6) return; if (pulled) { pulls++; pulled = false; } } else if (clear() < (step === SOAP ? 0.965 : 0.955)) return;
     finish();
   }
 
   // ---------- each tool's own way of working ----------
-  // the hose loosens a clump only while it stays on it
-  function jet(x, y, dt) {
-    for (const q of clods) {
-      if (q.hp <= 0 || Math.hypot(q.x - x, q.y - y) > q.r + 8) continue;
-      q.hp -= auto ? 1 : dt * 1.9;
-      q.hot = 0.15;
-      if (q.hp > 0) continue;
-      const at = scr(q.x, q.y);
-      fx.burst(at.x, at.y, { n: 22, kind: 'dot', colors: [level.dirt.tint, level.dirt.blots, lighter(level.dirt.tint, 0.2)], speed: 330, size: 6 * view.k, gravity: 420, life: 0.7 });
-      fx.ring(at.x, at.y, q.r * 2 * view.k, '#e9f6ff');
-      erase(L.mud, q.x, q.y, q.r * 2, 1);
-      hit(q.x, q.y, q.r * 1.7, 2);
-      ctx.play('squish');
-      ctx.buzz(16);
+  // two or three good knocks break a clump, and its crumbs are left for the hose
+  let struck = -9;
+  const still_ = calm();
+  function knock(q) {
+    const at = scr(q.x, q.y);
+    const { tint, blots } = level.dirt;
+    struck = tick;
+    pointer = { x: q.x, y: q.y };
+    q.hp -= 1 / (q.r > 20 ? 3 : 2);
+    if (q.hp < 0.05) q.hp = 0;
+    q.hot = 0.16;
+    fx.burst(at.x, at.y, { n: q.hp ? 7 : 20, kind: 'patch', colors: [lighter(tint, 0.2), tint, blots], speed: q.hp ? 190 : 330, size: (q.hp ? 6 : 10) * view.k, gravity: 620, life: 0.7, from: q.r * 0.5 * view.k });
+    ctx.play(q.hp ? 'clunk' : 'thud');
+    ctx.buzz(q.hp ? 9 : 20);
+    if (!q.hp) {
+      ctx.play('pop', clods.filter(z => !z.hp).length);
+      fx.ring(at.x, at.y, q.r * 2 * view.k, '#fff3d6');
+      const c = L.mud.getContext('2d');
+      const g = makeRng(q.seed + 5);
+      c.save(); shape(c, 2.5); c.clip();
+      for (let i = 0; i < 24; i++) { const a = g() * 6.283; const d = q.r * g.range(0.2, 1.9); const z = g.range(1.4, 4.4); const x = q.x + Math.cos(a) * d; const y = q.y + Math.sin(a) * d; c.fillStyle = 'rgba(16,8,10,.4)'; c.beginPath(); c.arc(x + 0.7, y + 1.4, z, 0, 7); c.fill(); c.fillStyle = g.chance(0.5) ? lighter(tint, 0.2) : tint; c.beginPath(); c.arc(x, y, z, 0, 7); c.fill(); }
+      c.restore();
     }
+    ctx.progress((step + frac()) / STEPS.length);
+    if (!auto) check();
+  }
+  function knockAt(p) {
+    let q = null;
+    let near = 48;
+    for (const z of clods) { const d = Math.hypot(z.x - p.x, z.y - p.y); if (z.hp > 0 && d < near) { near = d; q = z; } }
+    if (q) knock(q); else { struck = tick; ctx.play('tap'); }
   }
 
-  const NAMES = { coffee: 'coffee', grease: 'grease', gum: 'gum' };
-  const LIFTS = { coffee: 'Vinegar lifts it.', grease: 'Baking soda soaks it up.', gum: 'Ice makes it let go.' };
+  const CLEANERS = { vinegar: ['Vinegar', 'coffee', 'Vinegar lifts coffee.'], soda: ['Soda', 'grease', 'Soda soaks up grease.'], ice: ['Ice', 'gum', 'Ice makes gum let go.'] };
+  let wanted = null; // the cleaner to switch to, which its button shows
+  const topOf = q => q.kinds[q.kinds.length - 1];
+  const waiting = id => spots.filter(q => q.kinds.length && !q.busy && CURES[topOf(q)] === id).length;
+  // says what the cleaner in hand is for, or which one to take next
+  function guide() {
+    const [name, kind, does] = CLEANERS[cleaner];
+    wanted = null;
+    if (waiting(cleaner)) ctx.note(`${does} Tap the glowing spots.`);
+    else {
+      wanted = Object.keys(CLEANERS).find(waiting) || null;
+      if (wanted) ctx.note(`No more ${kind} for ${name.toLowerCase()}. Switch to ${CLEANERS[wanted][0]}.`);
+    }
+    tools();
+    stage.wake();
+  }
   function treat(q, done) {
     const kind = q.kinds[q.kinds.length - 1];
     q.busy = true;
+    if (!auto) { wanted = null; tools(); }
     ctx.play(cleaner === 'ice' ? 'glass' : cleaner === 'soda' ? 'whoosh' : 'squish');
     stage.tween({ dur: 0.75, fn: t => t, on: t => {
       q.fizz = t;
@@ -441,10 +485,15 @@ export function start(ctx) {
       q.busy = false;
       const at = scr(q.x, q.y);
       ctx.buzz(10);
-      if (q.kinds.length) { ctx.play('pick'); if (!auto) ctx.note(`There was ${NAMES[q.kinds[0]]} under the ${NAMES[kind]}.`); } else { ctx.play('pop', layers - spots.reduce((t, s) => t + s.kinds.length, 0)); fx.burst(at.x, at.y, { n: 9, colors: ['#fff3bf', '#ffffff'], speed: 120, size: 8 }); }
+      if (q.kinds.length) ctx.play('pick'); else { ctx.play('pop', layers - spots.reduce((t, s) => t + s.kinds.length, 0)); fx.burst(at.x, at.y, { n: 9, colors: ['#fff3bf', '#ffffff'], speed: 120, size: 8 }); }
       ctx.progress((step + frac()) / STEPS.length);
       done?.();
-      if (!auto) check();
+      if (auto) return;
+      check();
+      if (ending) return;
+      guide();
+      if (q.kinds.length && wanted) { wanted = CURES[topOf(q)]; tools(); } // the one just uncovered comes first
+      if (q.kinds.length) ctx.note(wanted ? `There is ${topOf(q)} under the ${kind}. Switch to ${CLEANERS[wanted][0]}.` : `There is ${topOf(q)} under the ${kind}.`);
     } });
   }
   function dabAt(p) {
@@ -453,9 +502,11 @@ export function start(ctx) {
     for (const s of spots) { const d = Math.hypot(s.x - p.x, s.y - p.y); if (s.kinds.length && !s.busy && d < near) { near = d; q = s; } }
     if (!q) return;
     const kind = q.kinds[q.kinds.length - 1];
-    if (CURES[kind] === cleaner) { ctx.note(''); treat(q); return; }
+    if (CURES[kind] === cleaner) { treat(q); return; }
     ctx.play('bump');
-    ctx.note(`That is ${NAMES[kind]}. ${LIFTS[kind]}`);
+    wanted = CURES[kind];
+    ctx.note(`That is ${kind}. Switch to ${CLEANERS[wanted][0]}.`);
+    tools();
     stage.tween({ dur: 0.4, on: t => { q.shake = 1 - t; } });
   }
 
@@ -471,7 +522,7 @@ export function start(ctx) {
     hit(x, y, S().r, 9);
   }
   const spread = q => { const t = clamp((tick - q.at) / 0.6, 0, 1); return 0.2 + 0.8 * (1 - (1 - t) ** 3); };
-  const running = () => step === 2 && lines.some(line => tick - line[line.length - 1].at < 0.7);
+  const running = () => step === SOAP && lines.some(line => tick - line[line.length - 1].at < 0.7);
   const lanes = () => { const out = []; for (let y = M + 26; y < H - M + 20; y += 55) { const line = []; for (let x = M; x <= W - M; x += 9) line.push({ x, y, at: -9 }); out.push(line); } return out; };
   function paintSoap(c) {
     const pool = (grow, dy) => { c.beginPath(); for (const line of lines) line.forEach((q, i) => { const rad = (46 + 3 * Math.sin(i * 0.8 + q.y)) * spread(q) + grow; c.moveTo(q.x + rad, q.y + dy); c.arc(q.x, q.y + dy, rad, 0, 7); }); c.fill(); };
@@ -525,7 +576,7 @@ export function start(ctx) {
     }
   }
   function drift(dt) {
-    if (step !== 4 || !clumps.length) return false;
+    if (step !== RINSE || !clumps.length) return false;
     let moving = false;
     const slow = Math.exp(-dt * 4.2);
     clumps = clumps.filter(q => {
@@ -603,8 +654,8 @@ export function start(ctx) {
     auto = null;
     hum(false);
     ctx.play('match');
-    if (step === 0) for (const q of clods) q.hp = 0;
-    if (step === 1) for (const q of spots) q.kinds = [];
+    if (step === CHIP) for (const q of clods) q.hp = 0;
+    if (step === SPOT) for (const q of spots) q.kinds = [];
     carry = 0;
     ctx.buzz(18);
     const was = step;
@@ -612,9 +663,9 @@ export function start(ctx) {
     stage.tween({ dur: 0.45, on: t => { ending = Math.max(0.001, t); }, done: () => {
       const gone = STEPS[was].layer;
       if (gone) L[gone].getContext('2d').clearRect(0, 0, W, H);
-      if (was === 2) bake();
-      if (was === 3) L.soap.getContext('2d').clearRect(0, 0, W, H);
-      if (was === 4) clumps = [];
+      if (was === SOAP) bake();
+      if (was === BRUSH) L.soap.getContext('2d').clearRect(0, 0, W, H);
+      if (was === RINSE) clumps = [];
       ending = 0;
       step++;
       if (step > LAST) return clean();
@@ -626,11 +677,12 @@ export function start(ctx) {
     setGrid();
     swirl = turn = carry = 0;
     mark = pointer = null;
-    if (step === 4 && L.foam) lather();
+    if (step === RINSE && L.foam) lather();
     ctx.note(S().note);
     ctx.progress(step / STEPS.length);
     ctx.keep({ step, found: lost.found });
-    tools();
+    if (step === SPOT) { cleaner = Object.keys(CLEANERS).find(waiting) || cleaner; guide(); }
+    tools(true);
     stage.wake();
   }
 
@@ -644,18 +696,25 @@ export function start(ctx) {
     ctx.win({ wait: 1500, title: 'Good as new.', text: byHand ? `Soaped in ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}, and dry in ${pulls} ${pulls === 1 ? 'pull' : 'pulls'}. All by hand.` : undefined, body: el('div', { class: 'pair' }, fig(before || beforeShot(), 'Before'), fig(after, 'After')) });
   }
 
-  function tools() {
-    const list = [['hose', 'hose', 'Hose', [0, 4]], ['soap', 'soap', 'Soap', [2]], ['brush', 'brush', 'Brush', [3]], ['blade', 'blade', 'Squeegee', [5]]];
+  // fresh: a new step has just begun, so its tool gives a little wave
+  function tools(fresh = false) {
+    const list = [['chip', 'mallet', 'Mallet', [CHIP]], ['hose', 'hose', 'Hose', [HOSE, RINSE]], ['soap', 'soap', 'Soap', [SOAP]], ['brush', 'brush', 'Brush', [BRUSH]], ['blade', 'blade', 'Squeegee', [DRY]]];
     const finishing = { id: 'finish', icon: 'wand', label: 'Finish', run: () => sweep() };
-    if (step === 1) return ctx.tools([
-      ...[['vinegar', 'Vinegar'], ['soda', 'Soda'], ['ice', 'Ice']].map(([id, label]) => ({ id, icon: id, label, on: cleaner === id, plain: true, run: () => { cleaner = id; tools(); stage.wake(); } })),
+    if (step === SPOT) return ctx.tools([
+      ...Object.entries(CLEANERS).map(([id, [label]]) => {
+        const n = waiting(id);
+        const on = cleaner === id;
+        return { id, icon: id, label, on, count: n, kind: wanted === id ? 'want' : on && fresh ? 'fresh' : !n && !on ? 'spent' : '', plain: true, run: () => { if (auto) return; cleaner = id; guide(); } };
+      }),
       finishing,
     ]);
+    const now = list.find(t => t[3].includes(step));
     return ctx.tools([
-      ...list.map(([id, icon, label, at]) => {
+      // five fit on a phone: the mallet makes way once it is done with
+      ...(step === CHIP ? list.slice(0, 4) : list.slice(1)).map(([id, icon, label, at]) => {
         const on = at.includes(step);
         const did = !on && at.every(k => k < step);
-        return { id, icon, label, on, kind: did ? 'did' : '', plain: true, run: () => ctx.toast(on ? S().note : did ? 'That part is done.' : `Next up: the ${S().id === 'blade' ? 'squeegee' : S().id}.`) };
+        return { id, icon, label, on, kind: did ? 'did' : on && fresh ? 'fresh' : '', plain: true, run: () => ctx.toast(on ? S().note : did ? 'That part is done.' : `Next up: the ${now?.[2].toLowerCase()}.`) };
       }),
       finishing,
     ]);
@@ -665,7 +724,13 @@ export function start(ctx) {
     if (auto || ending || step > LAST || !L.clean) return;
     byHand = false;
     down = false;
-    if (step === 1) {
+    if (step === CHIP) {
+      auto = { idle: true };
+      const next = () => { const q = clods.find(z => z.hp > 0); if (!q) { finish(); return; } q.hp = 0.1; knock(q); stage.tween({ dur: 0.22, done: next }); };
+      next();
+      return;
+    }
+    if (step === SPOT) {
       auto = { idle: true };
       const next = () => {
         const q = spots.find(z => z.kinds.length && !z.busy);
@@ -679,8 +744,8 @@ export function start(ctx) {
     }
     const gap = S().r * 1.25;
     const pts = [];
-    if (step === 3) swirl = 1;
-    if (step === 5) for (let x = M + 50, k = 0; x < W; x += 100, k++) pts.push(...(k % 2 ? [[x, H], [x, 0]] : [[x, 0], [x, H]])); else for (let y = M + gap * 0.42, k = 0; y < H - M * 0.4; y += gap, k++) pts.push(...(k % 2 ? [[W - M, y], [M, y]] : [[M, y], [W - M, y]]));
+    if (step === BRUSH) swirl = 1;
+    if (step === DRY) for (let x = M + 50, k = 0; x < W; x += 100, k++) pts.push(...(k % 2 ? [[x, H], [x, 0]] : [[x, 0], [x, H]])); else for (let y = M + gap * 0.42, k = 0; y < H - M * 0.4; y += gap, k++) pts.push(...(k % 2 ? [[W - M, y], [M, y]] : [[M, y], [W - M, y]]));
     auto = { pts, i: 0, t: 0 };
     stage.wake();
   }
@@ -707,10 +772,10 @@ export function start(ctx) {
   // ---------- drawing ----------
   // where the tool goes while it shows how a step is done
   function showMe(t) {
-    if (step === 3) return { x: W * 0.5 + Math.cos(t * 4) * 40, y: H * 0.55 + Math.sin(t * 4) * 40 };
-    if (step === 5) { const q = (t * 0.45) % 1; angle = 0; return { x: W * 0.5, y: H * (0.04 + q * 0.96) }; }
-    if (step === 2) return { x: W * (0.5 + 0.3 * Math.sin(t * 1.6)), y: H * (0.3 + 0.35 * ((t * 0.12) % 1)) };
-    if (step === 0) { const q = clods.find(z => z.hp > 0) || clods[0]; return { x: q.x + Math.sin(t * 3) * 5, y: q.y + 6 }; }
+    if (step === BRUSH) return { x: W * 0.5 + Math.cos(t * 4) * 40, y: H * 0.55 + Math.sin(t * 4) * 40 };
+    if (step === DRY) { const q = (t * 0.45) % 1; angle = 0; return { x: W * 0.5, y: H * (0.04 + q * 0.96) }; }
+    if (step === SOAP) return { x: W * (0.5 + 0.3 * Math.sin(t * 1.6)), y: H * (0.3 + 0.35 * ((t * 0.12) % 1)) };
+    if (step === CHIP) return clods.find(z => z.hp > 0) || clods[0];
     return { x: W * 0.5 + Math.cos(t) * W * 0.2, y: H * 0.5 + Math.sin(t) * H * 0.2 };
   }
   function draw(c, dt) {
@@ -718,7 +783,7 @@ export function start(ctx) {
     tick += dt;
     quiet += dt;
     const foamy = drift(dt);
-    for (const q of clods) { if (q.hot > 0) q.hot -= dt; else if (q.hp > 0 && q.hp < 1) q.hp = Math.min(1, q.hp + dt * 0.5); }
+    for (const q of clods) if (q.hot > 0) q.hot -= dt;
     if (auto?.idle) { /* spots run on tweens */ } else if (auto) {
       const a = auto.pts[auto.i];
       const b = auto.pts[auto.i + 1];
@@ -749,12 +814,12 @@ export function start(ctx) {
     const layer = (name, a = 1, mode) => { if (a <= 0) return; if (mode) c.globalCompositeOperation = mode; c.globalAlpha = a; c.drawImage(L[name], 0, 0, W, H); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; };
     const fade = name => (ending && S()?.layer === name ? 1 - ending : 1);
     layer('clean');
-    if (step <= 3) layer('grime', fade('grime'), 'multiply');
+    if (step <= BRUSH) layer('grime', fade('grime'), 'multiply');
     if (step <= LAST) layer('wet', fade('wet'));
-    if (step <= 1) for (const q of spots) spot(c, q);
+    if (step <= SPOT) for (const q of spots) spot(c, q);
     if (!lost.found || lost.t < 1) {
       const im = itemImage(lost.id, () => stage.wake());
-      if (im.complete && im.naturalWidth && step === 0) {
+      if (im.complete && im.naturalWidth && step <= HOSE) {
         const t = lost.t;
         c.save(); c.translate(lost.x, lost.y - t * 70); c.rotate(lost.rot * (1 - t)); c.globalAlpha = t > 0.7 ? (1 - t) / 0.3 : 1;
         const s = 42 * (1 + 0.5 * Math.sin(Math.min(1, t * 2) * Math.PI));
@@ -762,13 +827,14 @@ export function start(ctx) {
         c.restore();
       }
     }
-    if (step === 0) { layer('mud', fade('mud')); clods.forEach(q => clod(c, q)); }
-    if (step === 2) { c.save(); shape(c, -1); c.clip(); paintSoap(c); c.restore(); }
-    if (step === 3) { layer('soap', ending ? 1 - ending : 1); layer('foam'); }
-    if (step === 4) { c.globalAlpha = ending ? 1 - ending : 1; for (const q of clumps) { const s = q.s * (0.6 + 0.4 * q.life); c.drawImage(suds[q.k], q.x - s / 2, q.y - s / 2, s, s); } c.globalAlpha = 1; }
+    if (step <= HOSE) layer('mud', fade('mud'));
+    if (step === CHIP) clods.forEach(q => clod(c, q));
+    if (step === SOAP) { c.save(); shape(c, -1); c.clip(); paintSoap(c); c.restore(); }
+    if (step === BRUSH) { layer('soap', ending ? 1 - ending : 1); layer('foam'); }
+    if (step === RINSE) { c.globalAlpha = ending ? 1 - ending : 1; for (const q of clumps) { const s = q.s * (0.6 + 0.4 * q.life); c.drawImage(suds[q.k], q.x - s / 2, q.y - s / 2, s, s); } c.globalAlpha = 1; }
 
     // spots that were missed twinkle once most of it is done
-    if (!ending && !auto && step !== 1 && step !== 4 && step <= LAST && clear() > (step === 2 ? 0.6 : 0.8)) {
+    if (!ending && !auto && ![CHIP, SPOT, RINSE].includes(step) && step <= LAST && clear() > (step === SOAP ? 0.6 : 0.8)) {
       for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
         if (grid[j * cols + i] < 0.25) continue;
         const a = 0.35 + 0.35 * Math.sin(tick * 5 + i + j);
@@ -780,17 +846,31 @@ export function start(ctx) {
 
     const flying = fx.draw(c, dt);
     // the tool: in hand, under the mouse, or showing the way on the first rug
-    let at = auto || down ? pointer : hover;
+    const knocking = step === CHIP && tick - struck < 0.4;
+    let at = auto || down || knocking ? pointer : hover;
     let ghost = false;
-    if (!at && step <= LAST && step !== 1 && !ending) { ghost = true; const t = tick * 0.9; at = showMe(t); }
-    if (at && step <= LAST && !ending && !(step === 1 && auto)) { c.save(); if (ghost) c.globalAlpha = 0.8; const p = scr(at.x, at.y); c.translate(p.x, p.y); c.scale(k, k); tool(c, S(), (down || auto) && !ghost); c.restore(); }
-    return down || !!auto || flying || foamy || running() || ending > 0 || (ghost && quiet < 12) || clods.some(q => q.hp > 0 && q.hp < 1) || (step <= LAST && clear() > 0.6);
+    if (!at && step <= LAST && step !== SPOT && !ending) { ghost = true; const t = tick * 0.9; at = showMe(t); }
+    if (at && step <= LAST && !ending && !(step === SPOT && auto)) { c.save(); if (ghost) c.globalAlpha = 0.8; const p = scr(at.x, at.y); c.translate(p.x, p.y); c.scale(k, k); tool(c, S(), (down || auto) && !ghost); c.restore(); }
+    return down || !!auto || flying || foamy || running() || ending > 0 || (ghost && quiet < 12) || knocking || (step === SPOT && !still_) || (step <= LAST && clear() > 0.6);
   }
 
   function tool(c, s, on) {
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    if (s.id === 'hose') {
+    if (s.id === 'chip') {
+      const t = tick - struck;
+      const lift = t < 0.07 ? 1 - t / 0.07 : t < 0.4 ? (t - 0.07) / 0.33 : 1 - 0.18 * (0.5 + 0.5 * Math.sin(tick * 5));
+      c.save(); c.translate(64, 74); c.rotate(0.12 + lift * 0.55); c.translate(-64, -74);
+      c.strokeStyle = 'rgba(20,12,40,.28)'; c.lineWidth = 12; c.beginPath(); c.moveTo(12, 14); c.lineTo(78, 92); c.stroke();
+      c.strokeStyle = '#b9793e'; c.lineWidth = 11; c.beginPath(); c.moveTo(6, 4); c.lineTo(74, 84); c.stroke();
+      c.strokeStyle = '#e3ab6b'; c.lineWidth = 3; c.beginPath(); c.moveTo(5, 0); c.lineTo(71, 78); c.stroke();
+      c.strokeStyle = '#4a7fb5'; c.lineWidth = 13; c.beginPath(); c.moveTo(54, 60.5); c.lineTo(74, 84); c.stroke();
+      c.rotate(-0.72);
+      body(c, -17, -28, 34, 56, 8, '#c98a4e', 'wood');
+      body(c, -19, -30, 38, 11, 4, '#8a5a34');
+      body(c, -19, 19, 38, 11, 4, '#8a5a34');
+      c.restore();
+    } else if (s.id === 'hose') {
       const nx = 62;
       const ny = 92;
       if (on) { // the fan of water
@@ -870,7 +950,8 @@ export function start(ctx) {
       if (step > LAST || auto || ending || !L.clean) return;
       hover = null;
       pointer = rug(p);
-      if (step === 1) { dabAt(pointer); return; }
+      if (step === CHIP) { knockAt(pointer); return; }
+      if (step === SPOT) { dabAt(pointer); return; }
       laying = false;
       down = true;
       mark = null;
@@ -882,12 +963,11 @@ export function start(ctx) {
     cancel() { lift(); },
     up() { lift(); },
   });
-  function lift() { laying = false; if (down && step === 5 && !auto && !ending && pointer) letGo(pointer); down = false; swirl *= 0.3; if (!auto) for (const s of STEPS) if (s.loop) ctx.loop(s.loop, false); }
+  function lift() { laying = false; if (down && step === DRY && !auto && !ending && pointer) letGo(pointer); down = false; swirl *= 0.3; if (!auto) for (const s of STEPS) if (s.loop) ctx.loop(s.loop, false); }
   function hum(on) { const s = S(); if (s?.loop) ctx.loop(s.loop, on); }
 
   const undress = whenDressed(() => { dress(); before = beforeShot(); });
   begin();
-  if (ctx.level === 1 && step === 0) ctx.note('Hose the mud off. Hold still on a clump to blast it.');
 
   return {
     destroy() { undress(); stage.destroy(); },

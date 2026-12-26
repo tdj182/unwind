@@ -128,7 +128,7 @@ export function openGame(root, meta, { goHome, goPlace, daily = null }) {
       play, buzz, loop, count: bump,
       tools(list) {
         toolsEl.replaceChildren(...list.map(t => el('button', { class: 'tool' + (t.on ? ' on' : '') + (t.kind ? ' ' + t.kind : ''), 'data-tool': t.id, onclick: e => { play('tap'); if (t.plain) { t.run(e.currentTarget); return; } countAd(); const b = e.currentTarget; if (meta.tricky) help(() => t.run(b)); else t.run(b); } },
-          el('span', { class: 'disc', html: icons[t.icon] }), el('span', {}, t.label))));
+          el('span', { class: 'disc', html: icons[t.icon] }), t.count ? el('span', { class: 'left', 'aria-label': `${t.count} to do` }, String(t.count)) : null, el('span', {}, t.label))));
         return toolsEl;
       },
       // a new rule, explained the first time it turns up

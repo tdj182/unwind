@@ -23,9 +23,9 @@ export const GAMES = [
     load: () => import('./games/tidy.js'), nextLabel: 'Next room',
   },
   {
-    id: 'rugs', name: 'Rug Wash', tag: 'Hose, soap, scrub, rinse', fabric: 'gingham', wide: true, isNew: true, v: 2,
+    id: 'rugs', name: 'Rug Wash', tag: 'Hose, soap, scrub, rinse', fabric: 'gingham', wide: true, isNew: true, v: 3,
     color: '#6fb1d8', dark: '#33779f', back: '#cfe0e6', scene: 'stone', nextLabel: 'Next rug',
-    how: 'Every tool works its own way. Hold the hose still on clumps of mud. Match each spot with the cleaner that lifts it. Drag lines of soap around, and let them spread. Scrub in circles, chase the foam off the edge, then dry it with long pulls. Finish does the rest of a step for you.',
+    how: 'Every tool works its own way. Tap clumps with the mallet to break them, then hose the mud off. Match each spot with the cleaner that lifts it: spots glow when the right one is in hand, and a button glows when it is time to switch. Drag lines of soap around, and let them spread. Scrub in circles, chase the foam off the edge, then dry it with long pulls. Finish does the rest of a step for you.',
     load: () => import('./games/rugs.js'),
   },
   {

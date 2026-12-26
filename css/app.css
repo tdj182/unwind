@@ -252,6 +252,11 @@ svg { display: block; }
 .tool:active .disc { transform: translateY(4px); box-shadow: 0 0 0 var(--ad), 0 3px 5px rgba(34, 16, 44, .4); }
 .tool svg { width: 25px; }
 .tool.on .disc { color: #fff; background-color: var(--ink); background-image: none; box-shadow: 0 4px 0 #14102a, 0 0 0 3px #fff; }
+.tool { position: relative; }
+.tool .left { position: absolute; top: -4px; left: 50%; margin-left: 13px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px; display: grid; place-items: center; font-size: 13px; color: var(--ink); background: #ffd65a; box-shadow: 0 0 0 2px #fff; }
+.tool.spent { opacity: .5; }
+.tool.want .disc { box-shadow: 0 4px 0 var(--ad), 0 0 0 4px #ffd65a, 0 0 18px 6px rgba(255, 200, 60, .8); animation: beckon .8s ease-in-out infinite; }
+.tool.fresh .disc { animation: beckon .55s ease-in-out 2; }
 .tool.did { opacity: .75; }
 .tool.did .disc::before { content: ''; position: absolute; right: -2px; top: -2px; width: 19px; height: 19px; border-radius: 50%; background: #2f9d62; box-shadow: 0 0 0 2px #fff; }
 
@@ -346,6 +351,7 @@ svg { display: block; }
 @keyframes drop { from { transform: translate(-50%, -120%); } }
 @keyframes popup { from { transform: translateY(75px); } }
 @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.08); } }
+@keyframes beckon { 50% { transform: translateY(-7px) scale(1.09); } }
 @keyframes hop { 40% { transform: scale(1.22) rotate(18deg); } }
 
 @media (min-width: 700px) {
